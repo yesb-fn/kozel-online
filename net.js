@@ -20,7 +20,7 @@ function begin(){return begun||(begun=(async()=>{const fb=root.firebase;fb.initi
   await login()})().catch(e=>{begun=null;try{root.firebase.app().delete()}catch(x){}throw e}))}
 async function login(){offs.forEach(f=>f());offs=[];const u=auth.currentUser;N.uid=u.uid;N.google=u.providerData.some(p=>p.providerId==='google.com');N.friends={};N.inbox={f:{},i:{}};
   N.profile=await get('profiles/'+N.uid);presence();
-  listen('friends/'+N.uid,'value',async v=>{const ids=Object.keys(v||{});for(const i of ids)if(!N.friends[i]){N.friends[i]={uid:i,name:'…',elo:1000,on:false};listen('profiles/'+i,'value',p=>{if(N.friends[i]&&p){Object.assign(N.friends[i],p);emit('friends')}});listen('online/'+i,'value',o=>{if(N.friends[i]){N.friends[i].on=!!o;emit('friends')}})}
+  listen('friends/'+N.uid,'value',async v=>{const ids=Object.keys(v||{});for(const i of ids)if(!N.friends[i]){N.friends[i]={uid:i,name:'…',elo:1000.1,on:false};listen('profiles/'+i,'value',p=>{if(N.friends[i]&&p){Object.assign(N.friends[i],p);emit('friends')}});listen('online/'+i,'value',o=>{if(N.friends[i]){N.friends[i].on=!!o;emit('friends')}})}
     for(const i in N.friends)if(!ids.includes(i))delete N.friends[i];emit('friends')});
   listen('inbox/'+N.uid,'value',v=>{const old=N.inbox;N.inbox={f:(v&&v.f)||{},i:(v&&v.i)||{}};for(const i in N.inbox.i){const x=N.inbox.i[i];if(now()-x.t<120000&&(!old.i[i]||old.i[i].t!==x.t))emit('invite',{uid:i,...x})}emit('friends')});
   emit('login')}
@@ -28,7 +28,7 @@ function presence(){const r=ref('online/'+N.uid);r.onDisconnect().remove();r.set
 /* Ник один на всех: занимаем его в базе, старый освобождаем */
 async function rename(name){name=clean(name);if(!name)return'empty';const k=key(name),old=N.profile&&N.profile.name;if(old===name)return'ok';
   if(!old||key(old)!==k){const o=await get('names/'+k);if(o&&o!==N.uid)return'taken';try{await ref('names/'+k).set(N.uid)}catch(e){return'taken'}if(old)ref('names/'+key(old)).remove().catch(()=>{})}
-  const p={name,elo:(N.profile&&N.profile.elo)||1000};await ref('profiles/'+N.uid).set(p);N.profile=p;emit('login');return'ok'}
+  const p={name,elo:(N.profile&&N.profile.elo)||1000.1};await ref('profiles/'+N.uid).set(p);N.profile=p;emit('login');return'ok'}
 const setElo=e=>{if(N.profile){N.profile.elo=e;ref('profiles/'+N.uid+'/elo').set(e).catch(()=>{})}};
 const loadStats=k=>get('users/'+N.uid+'/'+k).then(s=>s?JSON.parse(s):null),saveStats=(k,P)=>ref('users/'+N.uid+'/'+k).set(JSON.stringify({...P,games:P.games.slice(-100)})).catch(()=>{});
 /* Привязка к Google: аккаунт тот же, но открывается с любого телефона. Если этот Google уже играл, заходим в него. */
@@ -103,7 +103,7 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},de
     poke(){R.seats.forEach(x=>{if(!x||!x.uid)return;if(R.here_[x.uid]||x.uid===N.uid)delete away[x.uid];else if(!away[x.uid]){away[x.uid]=Date.now();setTimeout(()=>{if(!dead&&g&&away[x.uid]&&Date.now()-away[x.uid]>=AWAY-50){const p=g.phase==='deal'?g.dealer:g.turn;if(['deal','play','again'].includes(g.phase)&&R.seats[p]&&R.seats[p].uid===x.uid)commit()}else if(!dead&&away[x.uid]&&R.meta&&R.meta.st==='lobby'){const i=R.seats.findIndex(y=>y&&y.uid===x.uid);if(i>=0)drop(i)}},AWAY+60)}})},
     size(n){const a=seats();const who=a.filter(Boolean);if(who.filter(x=>x.uid).length>n)return false;const keep=who.filter(x=>x.uid).concat(who.filter(x=>x.bot)).slice(0,n);while(keep.length<n)keep.push(null);R.meta.n=n;setSeats(keep,{'meta/n':n});return true},
     bot(i,name){const a=seats();if(a[i]&&a[i].bot)a[i]=null;else if(!a[i])a[i]={bot:true,name,elo:1000};setSeats(a)},kick(i){if(R.seats[i]&&R.seats[i].uid!==N.uid)drop(i)},
-    async start(){if(R.seats.some(x=>!x))return;const e=await Promise.all(R.seats.map(x=>x.uid?get('profiles/'+x.uid+'/elo').catch(()=>null):1000));if(R.seats.some(x=>!x))return;g=K.newGame(R.seats.map(x=>x.name),rnd);gid=String(now());ack={};ev=null;elo=e.map(x=>x||1000);rated=R.seats.every(x=>x.uid);R.meta.st='play';put({'meta/st':'play'}).then(()=>commit(400))},
+    async start(){if(R.seats.some(x=>!x))return;const e=await Promise.all(R.seats.map(x=>x.uid?get('profiles/'+x.uid+'/elo').catch(()=>null):1000));if(R.seats.some(x=>!x))return;g=K.newGame(R.seats.map(x=>x.name),rnd);gid=String(now());ack={};ev=null;elo=e.map(x=>Math.floor((Number(x)||1000)+1e-6));rated=R.seats.every(x=>x.uid);R.meta.st='play';put({'meta/st':'play'}).then(()=>commit(400))},
     lobby(){const a=seats().map(x=>x&&x.uid&&!x.left&&(R.here_[x.uid]||x.uid===N.uid)?x:x&&x.bot?x:null),u={'meta/st':'lobby',pub:null,full:null,priv:null};R.seats.forEach(x=>{if(x&&x.uid&&!a.some(y=>y&&y.uid===x.uid))u['who/'+x.uid]=null});clearTimeout(tm);g=null;u.priv=undefined;delete u.priv;R.seats.forEach(x=>{if(x&&x.uid)u['priv/'+x.uid]=null});setSeats(a,u)},
     elo(v){const a=seats(),i=a.findIndex(x=>x&&x.uid===N.uid);if(i>=0){a[i].elo=v;setSeats(a)}},
     /* Ведущий уходит: передаёт игру тому, кто на связи, или закрывает пустую комнату */

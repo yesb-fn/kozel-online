@@ -16,8 +16,8 @@ with P() as p:
     bots=1 if mode=='bot' else 0;H=n-bots
     def login(g,i):
         g.wait_for_selector('#nn',timeout=15000);g.fill('#nn',names[i]+str(n)+mode[:1]);g.click('#nf .btn')
-    a=opn(0);pg.append(a);a.click('[data-l=ru]');a.click('#mFr');login(a,0);a.wait_for_selector('#mk')
-    if n==3:a.screenshot(path='o_friends.png')
+    a=opn(0);pg.append(a);a.click('[data-l=ru]');login(a,0);a.wait_for_selector('#mk')
+    if n==3:a.wait_for_timeout(500);a.screenshot(path='o_friends.png')
     a.click('#mk');a.wait_for_selector('#rcode');code=a.inner_text('#rcode')
     a.check(f'#rn{n}',force=True);a.wait_for_timeout(500)
     for i in range(1,H):
@@ -57,7 +57,7 @@ with P() as p:
     res=[]
     for i,g in enumerate(pg):
         if g.is_closed():continue
-        res.append(g.evaluate("()=>{const F=JSON.parse(localStorage['kozel-net']||'null');return [document.querySelector('#res h2')&&document.querySelector('#res h2').textContent,F&&F.elo,F&&F.games.length,[...document.querySelectorAll('#res tfoot td')].map(x=>x.textContent).join(' ')]}"))
+        res.append(g.evaluate("()=>{const F=JSON.parse(localStorage['kozel-net']||'null');return [document.querySelector('#res h2')&&document.querySelector('#res h2').textContent,F&&[F.elo,F.n],F&&F.games.length,[...document.querySelectorAll('#res tfoot td')].map(x=>x.textContent).join(' ')]}"))
     print(n,mode,'done',done,'moves',moves,round(time.time()-t0),'s',res,set(er))
     pg[-1].screenshot(path=f'o_end{n}{mode}.png')
     if mode=='_' and done:
