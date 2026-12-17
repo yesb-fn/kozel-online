@@ -71,7 +71,7 @@ function enter(code){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}
   const watch=()=>{clearTimeout(claimT);if(!R.meta||!R.ready_||R.here_[R.meta.host]||R.isHost())return;const live=R.seats.filter(s=>s&&s.uid&&!s.left&&R.here_[s.uid]).map(s=>s.uid),i=live.indexOf(N.uid);if(i<0)return;claimT=setTimeout(()=>ref(base+'meta/host').set(N.uid).catch(()=>{}),(T.claim||(R.meta.st==='lobby'?2500:8000))+i*2000)};
   listen(base+'meta','value',v=>{if(!v){if(R.meta){R.close();emit('gone')}return}const st=R.meta&&R.meta.st;R.meta=v;hostCheck();emit('room');if(v.st==='lobby'&&st&&st!=='lobby'){pubS=priv=R.pub=null;seen=0;emit('lobby')}},offs);
   listen(base+'seats','value',v=>{R.seats=v?JSON.parse(v):[];watch();emit('room');both()},offs);
-  listen(base+'on','value',v=>{R.here_=v||{};R.ready_=true;if(R.host)R.host.poke();watch();emit('room')},offs);
+  listen(base+'on','value',v=>{R.here_=v||{};R.ready_=true;if(R.host){R.host.poke();R.host.check()}watch();emit('room')},offs);
   listen(base+'pub','value',v=>{pubS=v?JSON.parse(v):null;both()},offs);listen(base+'priv/'+N.uid,'value',v=>{priv=v?JSON.parse(v):null;both()},offs);
   listen(ref(base+'chat').limitToLast(60),'child_added',(v,k)=>{const m={id:k,...v};R.chat.push(m);emit('chat',m)},offs);
   R.close=()=>{closed=true;clearTimeout(claimT);offs.splice(0).forEach(f=>f());if(R.host)R.host.stop();R.host=null;const r=ref(base+'on/'+N.uid);r.onDisconnect().cancel();r.remove().catch(()=>{});if(N.room===R)N.room=null};
@@ -80,17 +80,19 @@ function enter(code){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}
   R.here();return R}
 
 /* ---------- ведущий ---------- */
-function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},dead=false,ev=null,busy=0,elo=[],rated=false,loaded=false,chain=Promise.resolve();const aoff=[];
+function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},rEnd=0,away={},dead=false,ev=null,busy=0,elo=[],rated=false,loaded=false,chain=Promise.resolve();const aoff=[];
   const seats=()=>R.seats.map(x=>x&&{...x}),put=o=>{const u={};for(const k in o)u[base+k]=o[k];return db.ref().update(u)},setSeats=(a,extra={})=>{R.seats=a;return put({seats:JSON.stringify(a),...extra})};
   const st8=p=>g.who[p],bot=p=>{const x=R.seats[g?st8(p):p];return!x||x.bot||x.left||(x.uid!==N.uid&&!R.here_[x.uid]&&away[x.uid]&&Date.now()-away[x.uid]>=AWAY)};
-  async function commit(anim=0){if(dead)return;s++;plan(anim);const p={...V.mask(g),s,gid,ack,dl,ev,elo,rated,votes:Object.keys(votes).length},u={pub:JSON.stringify(p),full:JSON.stringify({g,s,ack,gid,elo,rated})};R.seats.forEach((x,i)=>{if(x&&x.uid)u['priv/'+x.uid]=JSON.stringify({s,h:g.hands[g.who.indexOf(i)]||[]})});if(g.phase==='over')u['meta/st']='over';try{await put(u)}catch(e){}}
+  async function commit(anim=0){if(dead)return;s++;plan(anim);const p={...V.mask(g),s,gid,ack,dl,ev,elo,rated,votes:R.seats.flatMap((x,i)=>x&&votes[x.uid]?[i]:[])},u={pub:JSON.stringify(p),full:JSON.stringify({g,s,ack,gid,elo,rated})};R.seats.forEach((x,i)=>{if(x&&x.uid)u['priv/'+x.uid]=JSON.stringify({s,h:g.hands[g.who.indexOf(i)]||[]})});if(g.phase==='over')u['meta/st']='over';try{await put(u)}catch(e){}}
   /* Что делать дальше, если никто не пошёл */
   function plan(anim){anim*=T.k||1;clearTimeout(tm);dl=0;const ph=g.phase,go=(t,f)=>{const at=Date.now()+t;busy=at;tm=setTimeout(()=>{if(!dead)f()},t)};
     if(ph==='over')return;if(ph==='trick')return go(1500*(T.k||1),()=>{const d=g.deck.length;K.collect(g);ev=null;commit(g.phase==='play'?900+(d-g.deck.length)*110+(g.changed?2300:0):600)});
-    if(ph==='round'){votes={};dl=now()+anim+(T.round||14000);return go(anim+(T.round||14000),nextRound)}
+    /* Ждём всех, но не дольше минуты */
+    if(ph==='round'){if(!rEnd){votes={};rEnd=Date.now()+anim+(T.round||60000)}dl=rEnd+N.skew;return go(Math.max(50,rEnd-Date.now()),nextRound)}rEnd=0;
     const p=ph==='deal'?g.dealer:g.turn;if(bot(p))return go(anim+(ph!=='deal'&&g.plays.length===1&&!bot(g.plays[0].p)?T.bot||2600:T.bot||1100),auto);
     const wait=ph==='deal'?T.mix||5000:TURN;dl=now()+anim+wait;go(anim+wait+(ph==='deal'?300:1200),auto)}
-  function nextRound(){K.next(g);votes={};ev=null;commit(500)}
+  const allReady=()=>g.who.every((j,p)=>{const x=R.seats[j];return g.result.out.includes(p%g.sides)||bot(p)||!R.here_[x.uid]&&x.uid!==N.uid||votes[x.uid]});
+  function nextRound(){rEnd=0;K.next(g);votes={};ev=null;commit(500)}
   function dealNow(){K.deal(g,rnd);ev=null;return commit(1140+240+g.n*390+(T.bot?0:1500))}
   function auto(){if(g.phase==='deal')return dealNow();const p=g.turn,m=K.think(g,p);move(p,m.cards,m.mode);commit()}
   function move(p,c,mode){const l=!g.plays.length,again=g.phase==='again';if(mode==='pass'){K.pass(g,p);ev={p,k:'pass'}}else{K.play(g,p,c,mode);ev={p,k:l?'lead':mode==='beat'?(again?'over':'beat'):'fold'}}}
@@ -102,11 +104,11 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},de
     if(a.t==='sit'){if(st==='lobby'&&arr[a.i]===null){arr[a.i]=arr[i];arr[i]=null;setSeats(arr)}return}
     if(!g||st==='lobby')return;ack[uid]=id;
     try{if(a.t==='mix'){if(g.phase==='deal'&&st8(g.dealer)===i)return dealNow()}
-      else if(a.t==='next'){if(g.phase==='round'){votes[uid]=1;if(g.who.every((j,p)=>{const x=R.seats[j];return g.result.out.includes(p%g.sides)||bot(p)||!R.here_[x.uid]&&x.uid!==N.uid||votes[x.uid]}))return nextRound()}return}
+      else if(a.t==='next'){if(g.phase==='round'){votes[uid]=1;return allReady()?nextRound():commit()}return}
       else if(a.t==='add')K.add(g,g.who.indexOf(i),a.c);else if(a.t==='play')move(g.who.indexOf(i),Array.isArray(a.c)?a.c:[],['beat','fold','lead','pass'].includes(a.m)?a.m:'fold')}catch(e){}
     commit()}
   function drop(i,kick){const arr=seats(),u=arr[i].uid,st=R.meta.st;if(st==='play'){arr[i].left=true;R.seats=arr;setSeats(arr,{['who/'+u]:null});if(g&&['play','again','deal'].includes(g.phase)&&st8(g.phase==='deal'?g.dealer:g.turn)===i)commit()}else{arr[i]=null;setSeats(arr,{['who/'+u]:kick?false:null})}}
-  const H={stop(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f())},
+  const H={check(){if(g&&!dead&&g.phase==='round'&&rEnd&&Object.keys(votes).length&&allReady())nextRound()},stop(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f())},
     poke(){R.seats.forEach(x=>{if(!x||!x.uid)return;if(R.here_[x.uid]||x.uid===N.uid){delete away[x.uid];return}if(away[x.uid])return;const since=away[x.uid]=Date.now(),still=()=>!dead&&away[x.uid]===since;
       setTimeout(()=>{if(!still()||!g)return;const p=g.phase==='deal'?g.dealer:g.turn;if(['deal','play','again'].includes(g.phase)&&R.seats[st8(p)]&&R.seats[st8(p)].uid===x.uid)commit()},AWAY+60);
       setTimeout(()=>{if(!still()||!R.meta||R.meta.st!=='lobby')return;const i=R.seats.findIndex(y=>y&&y.uid===x.uid);if(i>=0)drop(i)},HOLD)})},

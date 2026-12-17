@@ -8,6 +8,6 @@ for(const n of[2,3,4,6])for(let i=0;i<60;i++){const g=K.newGame(Array.from({leng
     A.equal(v.names0[0],'p'+me);A.equal(v.tot[0],g.tot[me%g.sides0]);if(gi>=0){A.equal(v.names[0],'p'+me);A.equal(v.scores[0],g.scores[gi%g.sides]);A.equal(v.sid[0],0)}if(g.turn!=null)A.equal(v.names[v.turn],g.names[g.turn]);if(g.shown)A.equal(v.names[v.shown.p],g.names[g.shown.p])}
    prev[me]=v}
   // ни одной скрытой карты в открытых данных
-  const hid=new Set([...g.hands.flat(),...g.deck.filter(c=>c!==g.open)]);const op=[...(pub.seen||[]),...(pub.best||[]),...pub.plays.flatMap(x=>x.cards||[])];if(g.n<6&&g.phase!=='deal')hid.forEach(c=>{if(pub.seen&&pub.seen.includes(c))A(g.seen.includes(c))});A(!pub.hands&&!pub.deck&&!pub.won)};
+  const hid=new Set([...g.hands.flat(),...g.deck.filter(c=>c!==g.open)]);const op=[...(pub.seen||[]),...(pub.best||[]),...pub.plays.flatMap(x=>x.cards||[])];if(g.n<6&&g.phase!=='deal')hid.forEach(c=>{if(pub.seen&&pub.seen.includes(c))A(g.seen.includes(c))});A(!pub.hands&&!pub.deck&&!pub.won);A.equal(!!pub.wonC,g.phase==='round'||g.phase==='over');if(pub.wonC)A.equal(hid.size,0)};
  while(g.phase!=='over'){if(g.phase==='deal')K.deal(g);else if(g.phase==='trick')K.collect(g);else if(g.phase==='round')K.next(g);else{const m=K.think(g,g.turn);m.mode==='pass'?K.pass(g,g.turn):K.play(g,g.turn,m.cards,m.mode)}check()}}
 console.log('view OK')
