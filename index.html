@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Козёл онлайн</title>
-<meta property="og:title" content="Козёл онлайн"><meta property="og:description" content="Карточная игра с друзьями: комната по коду, без регистрации."><meta name="theme-color" content="#12613f">
+<meta property="og:title" content="Козёл онлайн"><meta property="og:description" content="Карточная игра с друзьями: комната по коду, без регистрации."><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#12613f">
 <meta name="description" content="Карточная игра «Козёл» онлайн с друзьями и с ботами, на казахском и русском.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Yeseva+One&display=swap">
 <style>
@@ -251,7 +251,9 @@ async function nickSave(inp,err){const r=await NT.rename(inp.value).catch(()=>'f
 let pend=null,frErr='',pulled=false;
 async function openFriends(code){pend=code||null;frErr='';show('fr');$('frb').innerHTML=`<p>${t.net.conn}</p>`;try{await NT.begin();if(!pulled){pulled=true;await pull()}}catch(e){if($('fr').open){$('frb').innerHTML=`<p class="err">${t.net.fail}</p><button class="btn" id="rtr">${t.net.retry}</button>`;$('rtr').onclick=()=>openFriends(code)}return}
   if(NT.profile&&pend){const c=pend;pend=null;return enterRoom(c)}friendsUI()}
-function friendsUI(){if(!$('fr').open||!NT.uid)return;const n=t.net,b=$('frb');
+function friendsUI(soft){if(!$('fr').open||!NT.uid)return;const n=t.net,b=$('frb'),ae=document.activeElement;
+  /* Обновление пришло, пока человек печатает: не стираем и не прячем клавиатуру */
+  if(soft===true){if(!NT.profile&&$('nn'))return;if(ae&&['code','fa'].includes(ae.id)){ae.onblur=()=>setTimeout(()=>friendsUI(true),250);return}}
   if(!NT.profile){b.innerHTML=`${inApp()}<h3>${n.nickQ}</h3><p class="note">${n.nickT}</p><form id="nf" class="pair"><input class="in" id="nn" maxlength="14" autocomplete="off" aria-label="${n.nickQ}"><button class="btn">${n.save}</button></form><p class="err" id="ne"></p><button class="rst" id="gg">${n.gT}</button>`;$('nn').value=$('nick').value;$('gg').onclick=goGoogle;
     $('nf').onsubmit=async e=>{e.preventDefault();if(await nickSave($('nn'),$('ne'))){if(pend){const c=pend;pend=null;enterRoom(c)}else friendsUI()}};return}
   const ad=$('fa')?$('fa').value:'',cd=$('code')?$('code').value:'',fc=document.activeElement&&document.activeElement.id,fs=Object.values(NT.friends).sort((x,y)=>y.on-x.on||x.name.localeCompare(y.name));
@@ -317,7 +319,7 @@ NT.on={pub:x=>{if(!net)return;queue.push(x);pump()},room:()=>{const R=NT.room;if
     if(R.meta&&R.meta.st==='lobby'&&R.seats.length&&R.ready_&&R.was&&R.seat()<0){net=false;g=null;R.close();screen('start');ls.set('kozel-room',null);history.replaceState(null,'',location.pathname)}else if(R.seat()>=0)R.was=true;if($('res').open&&g&&g.phase==='over'&&R.isHost()&&$('cont').disabled){$('cont').disabled=false;$('cont').textContent=t.net.backRoom}},
   lobby:()=>{g=null;lastPub=null;queue=[];myAct='';['res','score','ask'].forEach(i=>$(i).open&&$(i).close());if(net){screen('lob');lobby()}},
   gone:()=>{if(!net)return;net=false;g=null;ls.set('kozel-room',null);history.replaceState(null,'',location.pathname);['res','ct','ask','score'].forEach(i=>$(i).open&&$(i).close());screen('start');frErr=t.net.gone;show('fr');friendsUI()},
-  friends:()=>{friendsUI();if(!$('lob').hidden)lobby()},login:()=>{if(NT.profile){ls.set('kozel-on',1);$('nick').value=NT.profile.name;save()}friendsUI()},conn:c=>{$('net').textContent=t.net.lost;$('net').hidden=c||!net},
+  friends:()=>{friendsUI(true);if(!$('lob').hidden)lobby()},login:()=>{if(NT.profile){ls.set('kozel-on',1);$('nick').value=NT.profile.name;save()}friendsUI(true)},conn:c=>{$('net').textContent=t.net.lost;$('net').hidden=c||!net},
   chat:m=>{const R=NT.room;if(!R)return;const fresh=NT.now()-m.t<8000;if(fresh&&m.u!==NT.uid&&!$('ct').open)unread++;chatUI();if(!$('lob').hidden)return lobby();if(fresh&&g){const i=R.seats.findIndex(s=>s&&s.uid===m.u);if(i<0)return;const me=Math.max(0,R.seats.findIndex(s=>s&&s.uid===NT.uid)),p=(i-me+g.n)%g.n,o={x:said(String(m.x))};talk[p]=o;hud();setTimeout(()=>{if(talk[p]===o){delete talk[p];if(g)hud()}},4000)}},
   invite:x=>{if(net&&NT.room)return;const b=$('ban');b.innerHTML=`<b>${esc(t.net.invF(x.name))}</b><button class="sm">${t.net.go}</button><button class="sm q">✕</button>`;b.hidden=false;const[y,n]=b.querySelectorAll('button');y.onclick=()=>{b.hidden=true;NT.dropInvite(x.uid);if(!net){g=null;++run;openFriends(x.code)}};n.onclick=()=>{b.hidden=true;NT.dropInvite(x.uid)}}};
 $('mFr').onclick=()=>openFriends();
