@@ -7,7 +7,8 @@ function delta(scores,ratings,i,played){const k=played<CAL?100:played<15?40:24;l
 /* Первые 5 игр калибровочные: рейтинг скрыт и меняется крупными шагами */
 const rated=P=>P.n==null?P.games.filter(x=>!x.q).length:P.n,cal=P=>Math.max(0,CAL-rated(P));
 /* В профиле друзьям видно одно число: целая часть рейтинг, десятые показывают калибровку (.1 значит 0 игр, .5 значит 4 игры) */
-const pack=P=>cal(P)?P.elo+(rated(P)+1)/10:P.elo,unpack=e=>{e=Number(e)||START+.1;const r=Math.floor(e+1e-6),c=Math.round((e-r)*10);return{elo:r,cal:c>0,n:Math.max(0,c-1)}};
+/* Тысячные доли того же числа: номер аватарки (до 49) */
+const pack=P=>+(P.elo+(cal(P)?(rated(P)+1)/10:0)+(P.ava||0)/1000).toFixed(3),unpack=e=>{e=Number(e)||START+.1;const r=Math.floor(e+1e-6),m=Math.round((e-r)*1000),c=Math.floor(m/100);return{elo:r,cal:c>0,n:Math.max(0,c-1),a:m%100}};
 const fresh=()=>({v:1,elo:START,peak:START,games:[]});
 /* elos: рейтинг каждого места (я на месте 0), rated: менять ли рейтинг */
 function record(P,g,now,elos,count=true){const S=g.sides0,place=g.place,mates=g.n0/S,e=elos?elos.map((x,i)=>i?x:P.elo):g.names0.map((_,i)=>i?BOT:P.elo),r=place.map((_,s)=>e.reduce((q,x,i)=>q+(i%S===s?x:0),0)/mates),e0=P.elo,played=rated(P),e1=count?Math.max(100,e0+delta(place,r,0,played)):e0;
