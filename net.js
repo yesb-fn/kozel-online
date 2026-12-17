@@ -82,12 +82,11 @@ function enter(code){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}
 /* ---------- ведущий ---------- */
 function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},dead=false,ev=null,busy=0,elo=[],rated=false,loaded=false,chain=Promise.resolve();const aoff=[];
   const seats=()=>R.seats.map(x=>x&&{...x}),put=o=>{const u={};for(const k in o)u[base+k]=o[k];return db.ref().update(u)},setSeats=(a,extra={})=>{R.seats=a;return put({seats:JSON.stringify(a),...extra})};
-  const bot=i=>{const x=R.seats[i];return!x||x.bot||x.left||(x.uid!==N.uid&&!R.here_[x.uid]&&away[x.uid]&&Date.now()-away[x.uid]>=AWAY)};
-  const bots=()=>R.seats.map((_,i)=>bot(i));
-  async function commit(anim=0){if(dead)return;s++;plan(anim);const p={...V.mask(g),s,gid,ack,dl,ev,elo,rated,votes:Object.keys(votes).length},u={pub:JSON.stringify(p),full:JSON.stringify({g,s,ack,gid,elo,rated})};R.seats.forEach((x,i)=>{if(x&&x.uid)u['priv/'+x.uid]=JSON.stringify({s,h:g.hands[i]})});if(g.phase==='over')u['meta/st']='over';try{await put(u)}catch(e){}}
+  const st8=p=>g.who[p],bot=p=>{const x=R.seats[g?st8(p):p];return!x||x.bot||x.left||(x.uid!==N.uid&&!R.here_[x.uid]&&away[x.uid]&&Date.now()-away[x.uid]>=AWAY)};
+  async function commit(anim=0){if(dead)return;s++;plan(anim);const p={...V.mask(g),s,gid,ack,dl,ev,elo,rated,votes:Object.keys(votes).length},u={pub:JSON.stringify(p),full:JSON.stringify({g,s,ack,gid,elo,rated})};R.seats.forEach((x,i)=>{if(x&&x.uid)u['priv/'+x.uid]=JSON.stringify({s,h:g.hands[g.who.indexOf(i)]||[]})});if(g.phase==='over')u['meta/st']='over';try{await put(u)}catch(e){}}
   /* Что делать дальше, если никто не пошёл */
   function plan(anim){anim*=T.k||1;clearTimeout(tm);dl=0;const ph=g.phase,go=(t,f)=>{const at=Date.now()+t;busy=at;tm=setTimeout(()=>{if(!dead)f()},t)};
-    if(ph==='over')return;if(ph==='trick')return go(1500*(T.k||1),()=>{const d=g.deck.length;K.collect(g);ev=null;commit(g.phase==='play'?900+(d-g.deck.length)*110+(g.changed?900:0):600)});
+    if(ph==='over')return;if(ph==='trick')return go(1500*(T.k||1),()=>{const d=g.deck.length;K.collect(g);ev=null;commit(g.phase==='play'?900+(d-g.deck.length)*110+(g.changed?2300:0):600)});
     if(ph==='round'){votes={};dl=now()+anim+(T.round||14000);return go(anim+(T.round||14000),nextRound)}
     const p=ph==='deal'?g.dealer:g.turn;if(bot(p))return go(anim+(ph!=='deal'&&g.plays.length===1&&!bot(g.plays[0].p)?T.bot||2600:T.bot||1100),auto);
     dl=now()+anim+TURN;go(anim+TURN+1200,auto)}
@@ -102,14 +101,14 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},de
     if(a.t==='leave')return drop(i);
     if(a.t==='sit'){if(st==='lobby'&&arr[a.i]===null){arr[a.i]=arr[i];arr[i]=null;setSeats(arr)}return}
     if(!g||st==='lobby')return;ack[uid]=id;
-    try{if(a.t==='mix'){if(g.phase==='deal'&&g.dealer===i)return dealNow()}
-      else if(a.t==='next'){if(g.phase==='round'){votes[uid]=1;if(R.seats.every((x,j)=>bot(j)||!R.here_[x.uid]&&x.uid!==N.uid||votes[x.uid]))return nextRound()}return}
-      else if(a.t==='add')K.add(g,i,a.c);else if(a.t==='play')move(i,Array.isArray(a.c)?a.c:[],['beat','fold','lead','pass'].includes(a.m)?a.m:'fold')}catch(e){}
+    try{if(a.t==='mix'){if(g.phase==='deal'&&st8(g.dealer)===i)return dealNow()}
+      else if(a.t==='next'){if(g.phase==='round'){votes[uid]=1;if(g.who.every((j,p)=>{const x=R.seats[j];return g.result.out.includes(p%g.sides)||bot(p)||!R.here_[x.uid]&&x.uid!==N.uid||votes[x.uid]}))return nextRound()}return}
+      else if(a.t==='add')K.add(g,g.who.indexOf(i),a.c);else if(a.t==='play')move(g.who.indexOf(i),Array.isArray(a.c)?a.c:[],['beat','fold','lead','pass'].includes(a.m)?a.m:'fold')}catch(e){}
     commit()}
-  function drop(i,kick){const arr=seats(),u=arr[i].uid,st=R.meta.st;if(st==='play'){arr[i].left=true;R.seats=arr;setSeats(arr,{['who/'+u]:null});if(g&&['play','again','deal'].includes(g.phase)&&(g.phase==='deal'?g.dealer:g.turn)===i)commit()}else{arr[i]=null;setSeats(arr,{['who/'+u]:kick?false:null})}}
+  function drop(i,kick){const arr=seats(),u=arr[i].uid,st=R.meta.st;if(st==='play'){arr[i].left=true;R.seats=arr;setSeats(arr,{['who/'+u]:null});if(g&&['play','again','deal'].includes(g.phase)&&st8(g.phase==='deal'?g.dealer:g.turn)===i)commit()}else{arr[i]=null;setSeats(arr,{['who/'+u]:kick?false:null})}}
   const H={stop(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f())},
     poke(){R.seats.forEach(x=>{if(!x||!x.uid)return;if(R.here_[x.uid]||x.uid===N.uid){delete away[x.uid];return}if(away[x.uid])return;const since=away[x.uid]=Date.now(),still=()=>!dead&&away[x.uid]===since;
-      setTimeout(()=>{if(!still()||!g)return;const p=g.phase==='deal'?g.dealer:g.turn;if(['deal','play','again'].includes(g.phase)&&R.seats[p]&&R.seats[p].uid===x.uid)commit()},AWAY+60);
+      setTimeout(()=>{if(!still()||!g)return;const p=g.phase==='deal'?g.dealer:g.turn;if(['deal','play','again'].includes(g.phase)&&R.seats[st8(p)]&&R.seats[st8(p)].uid===x.uid)commit()},AWAY+60);
       setTimeout(()=>{if(!still()||!R.meta||R.meta.st!=='lobby')return;const i=R.seats.findIndex(y=>y&&y.uid===x.uid);if(i>=0)drop(i)},HOLD)})},
     size(n){const a=seats();const who=a.filter(Boolean);if(who.filter(x=>x.uid).length>n)return false;const keep=who.filter(x=>x.uid).concat(who.filter(x=>x.bot)).slice(0,n);while(keep.length<n)keep.push(null);R.meta.n=n;setSeats(keep,{'meta/n':n});return true},
     bot(i,name){const a=seats();if(a[i]&&a[i].bot)a[i]=null;else if(!a[i])a[i]={bot:true,name,elo:1000};setSeats(a)},kick(i){if(R.seats[i]&&R.seats[i].uid!==N.uid)drop(i,true)},
@@ -120,7 +119,7 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},de
     async quit(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f());const a=seats(),i=a.findIndex(x=>x&&x.uid===N.uid&&!x.left),nx=a.find(x=>x&&x.uid&&x.uid!==N.uid&&!x.left&&R.here_[x.uid]);
       if(!nx)return ref(base.slice(0,-1)).remove().catch(()=>{});if(i>=0){if(R.meta.st==='play')a[i].left=true;else a[i]=null}
       const u={seats:JSON.stringify(a)};u['who/'+N.uid]=null;await put(u).catch(()=>{});await put({'meta/host':nx.uid}).catch(()=>{})}};
-  (async()=>{if(R.meta.st!=='lobby'){const f=await get(base+'full').catch(()=>null);if(dead)return;if(f){const x=JSON.parse(f);g=x.g;s=x.s;ack=x.ack||{};gid=x.gid;elo=x.elo;rated=x.rated;H.poke();if(g.phase!=='over')commit(600)}}
+  (async()=>{if(R.meta.st!=='lobby'){const f=await get(base+'full').catch(()=>null);if(dead)return;if(f){const x=JSON.parse(f);g=K.upgrade(x.g);s=x.s;ack=x.ack||{};gid=x.gid;elo=x.elo;rated=x.rated;H.poke();if(g.phase!=='over')commit(600)}}
     if(dead)return;const seenU=new Set();listen(base+'act','child_added',add,aoff);listen(base+'act','child_changed',add,aoff);function add(v,uid){Object.keys(v||{}).sort().forEach(id=>{const k=uid+id;if(seenU.has(k))return;seenU.add(k);onAct(uid,id,v[id])})}H.poke()})();
   return H}
 root.KozelNet=Object.assign(N,{begin,rename,setElo,loadStats,saveStats,signGoogle:google,addFriend,accept,decline,unfriend,invite,dropInvite,create,join,now,clean});

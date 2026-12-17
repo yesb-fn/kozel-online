@@ -25,12 +25,16 @@ with P() as p:
     if bots:a.click('[data-a=bot]')
     pg[1].click('#lob [data-a=chat]');pg[1].fill('#cin','Салем, бастайық');pg[1].click('#cs');pg[1].click('#ct [data-x]')
     a.wait_for_timeout(600);a.screenshot(path=f'o_lob{n}.png');a.click('[data-a=start]')
-    t0=time.time();moves=0;shots=0;over=0;done=False;reload_=0;last=time.time();hostgone=False;talked=False
+    t0=time.time();moves=0;shots=0;over=0;done=False;reload_=0;last=time.time();seen={};hostgone=False;talked=False
     while time.time()-t0<float(sys.argv[3]) if len(sys.argv)>3 else time.time()-t0<240:
         ends=0
         for i,g in enumerate(pg):
             if g.is_closed():continue
             s=g.evaluate("""()=>{const q=i=>document.getElementById(i);if(q('res').open)return q('home')?'over':'next';for(const i of['mix','pass','tip'])if(q(i))return i;return ''}""")
+            for k,q in (('rv','.rv:visible'),('el','#res[open] .note:has-text("играют дальше")'),('sp','#msg:has-text("выбыл")')):
+                if k not in seen and g.locator(q).count():
+                    if k=='sp':g.wait_for_timeout(500)
+                    seen[k]=1;g.screenshot(path=f'n_{n}{k}.png')
             if s=='over':ends+=1;continue
             if s=='next':
                 if g.locator('#cont:not([disabled])').count():
@@ -58,7 +62,7 @@ with P() as p:
     for i,g in enumerate(pg):
         if g.is_closed():continue
         res.append(g.evaluate("()=>{const F=JSON.parse(localStorage['kozel-net']||'null');return [document.querySelector('#res h2')&&document.querySelector('#res h2').textContent,F&&[F.elo,F.n],F&&F.games.length,[...document.querySelectorAll('#res tfoot td')].map(x=>x.textContent).join(' ')]}"))
-    print(n,mode,'done',done,'moves',moves,round(time.time()-t0),'s',res,set(er))
+    print(n,mode,list(seen),'done',done,'moves',moves,round(time.time()-t0),'s',res,set(er))
     pg[-1].screenshot(path=f'o_end{n}{mode}.png')
     if mode=='_' and done:
         a.click('#cont');a.wait_for_selector('#rcode:visible',timeout=5000);pg[1].wait_for_selector('#rcode:visible',timeout=5000);print('rematch lobby ok')
