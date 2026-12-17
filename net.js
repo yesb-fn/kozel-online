@@ -2,7 +2,7 @@
 (function(root){
 const K=root.Kozel,V=root.KozelView,T=root.KOZEL_FAST||{};
 const CFG={apiKey:"AIzaSyBFSBrb4xITrcomDt531Qi6qAqfJX8x5J0",authDomain:"kozel-online-81691.firebaseapp.com",databaseURL:"https://kozel-online-81691-default-rtdb.europe-west1.firebasedatabase.app",projectId:"kozel-online-81691",storageBucket:"kozel-online-81691.firebasestorage.app",messagingSenderId:"314212928736",appId:"1:314212928736:web:8c86b7bab454d88c231485"};
-const TURN=T.turn||30000,AWAY=T.away||60000,ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const TURN=T.turn||30000,AWAY=T.away||60000,HOLD=T.hold||300000,ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const N={uid:null,google:false,skew:0,connected:false,profile:null,friends:{},inbox:{f:{},i:{}},room:null,on:{}};
 let db,auth,offs=[],lastAct=0;
 const emit=(k,v)=>{const f=N.on[k];if(f)f(v)},ref=p=>db.ref(p),now=()=>Date.now()+N.skew,pause=t=>new Promise(r=>setTimeout(r,t)),limit=(p,t,c)=>Promise.race([p,pause(t).then(()=>{throw Object.assign(Error(c),{code:c})})]);
@@ -20,7 +20,8 @@ function init(){if(inited)return;const fb=root.firebase;if(!fb.apps.length)fb.in
   db.ref('.info/serverTimeOffset').on('value',s=>N.skew=s.val()||0);
   db.ref('.info/connected').on('value',s=>{N.connected=!!s.val();emit('conn',N.connected);if(N.connected&&N.uid)presence()});
   /* Телефон вернулся из другого приложения: сразу поднимаем связь, не дожидаясь таймеров */
-  const wake=()=>{if(document.visibilityState==='visible'&&!N.connected){db.goOffline();db.goOnline()}};document.addEventListener('visibilitychange',wake);root.addEventListener('online',wake)}
+  /* Свернул браузер на телефоне: честно отключаемся сразу, иначе сервер ещё минуту считает нас на месте и комната «зависает» */
+  const wake=()=>{if(document.visibilityState==='visible'){if(!N.connected||slept){slept=false;db.goOffline();db.goOnline()}}else if(navigator.maxTouchPoints>0){slept=true;db.goOffline()}};let slept=false;document.addEventListener('visibilitychange',wake);root.addEventListener('online',wake)}
 const user=()=>new Promise(ok=>{const off=auth.onAuthStateChanged(u=>{off();ok(u)})});
 function begin(){return begun||(begun=(async()=>{init();for(let i=0;;i++)try{if(!await limit(user(),8000,'auth/slow'))await limit(auth.signInAnonymously(),12000,'auth/timeout');await login();return}catch(e){if(i>=3||/api-key|operation-not-allowed|admin-restricted/.test(e.code||''))throw e;await pause(800*(i+1))}})().catch(e=>{begun=null;throw e}))}
 async function login(){offs.forEach(f=>f());offs=[];const u=auth.currentUser;N.uid=u.uid;N.google=u.providerData.some(p=>p.providerId==='google.com');N.friends={};N.inbox={f:{},i:{}};
@@ -53,11 +54,12 @@ async function create(n){for(let i=0;i<8;i++){const code=Array.from({length:4},(
   await ref('rooms/'+code).set({meta:{host:N.uid,n,st:'lobby',t:root.firebase.database.ServerValue.TIMESTAMP},seats:JSON.stringify([me,...Array(n-1).fill(null)]),who:{[N.uid]:true}});return enter(code)}throw Error('code')}
 async function join(code){code=String(code).toUpperCase().replace(/[^A-Z0-9]/g,'');if(!code)return'none';const m=await get(`rooms/${code}/meta`);if(!m)return'none';
   if((await get(`rooms/${code}/who/${N.uid}`))!==true){if(m.st!=='lobby')return'started';const r=enter(code);await r.here();r.send({t:'join',name:N.profile.name,elo:N.profile.elo});
-    const ok=await new Promise(res=>{const p=ref(`rooms/${code}/who/${N.uid}`);const tm=setTimeout(()=>done('silent'),T.join||9000);const h=p.on('value',s=>{if(s.val()===true)done('ok');else if(s.val()===false)done('full')});function done(x){clearTimeout(tm);p.off('value',h);res(x)}});
-    if(ok!=='ok'){r.close();return ok}return'ok'}
+    /* Впускает ведущий. Если он вышел в другое приложение, заявка ждёт его в базе: не отказываем, а ждём */
+    const ok=await new Promise(res=>{const p=ref(`rooms/${code}/who/${N.uid}`);const hint=setTimeout(()=>emit('waiting'),4000),tm=setTimeout(()=>done('silent'),T.join||240000);r.cancel=()=>done('cancel');const h=p.on('value',s=>{if(s.val()===true)done('ok');else if(s.val()===false)done('full')});function done(x){clearTimeout(tm);clearTimeout(hint);p.off('value',h);res(x)}});
+    if(ok!=='ok'){if(ok!=='cancel')r.close();return ok}return'ok'}
   enter(code);return'ok'}
 
-function enter(code){if(N.room)N.room.close();const base='rooms/'+code+'/',offs=[];
+function enter(code){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}const base='rooms/'+code+'/',offs=[];
   const R=N.room={code,meta:null,seats:[],here_:{},pub:null,hand:null,host:null,chat:[]};let pubS=null,priv=null,claimT=0,closed=false,seen=0;
   R.here=()=>{const r=ref(base+'on/'+N.uid);r.onDisconnect().remove();return r.set(true).catch(()=>{})};
   R.send=a=>{lastAct=Math.max(lastAct+1,Math.floor(now()));const id=String(lastAct).padStart(14,'0');ref(base+'act/'+N.uid+'/'+id).set(JSON.stringify(a)).catch(()=>{});return id};
@@ -66,13 +68,14 @@ function enter(code){if(N.room)N.room.close();const base='rooms/'+code+'/',offs=
   const both=()=>{if(!pubS)return;const p=pubS;if(p.phase!=='deal'&&(!priv||priv.s!==p.s)&&R.seats.some(s=>s&&s.uid===N.uid))return;if(p.s===seen&&p.gid===R.gid)return;seen=p.s;R.gid=p.gid;R.pub=p;R.hand=p.phase==='deal'?[]:priv?priv.h:[];emit('pub',{pub:p,hand:R.hand})};
   const hostCheck=()=>{if(closed||!R.meta)return;if(R.isHost()){if(!R.host)R.host=Host(R,base)}else if(R.host){R.host.stop();R.host=null}watch()};
   /* Создатель пропал: игру подхватывает следующий, кто на связи */
-  const watch=()=>{clearTimeout(claimT);if(!R.meta||!R.ready_||R.here_[R.meta.host]||R.isHost())return;const live=R.seats.filter(s=>s&&s.uid&&!s.left&&R.here_[s.uid]).map(s=>s.uid),i=live.indexOf(N.uid);if(i<0)return;claimT=setTimeout(()=>ref(base+'meta/host').set(N.uid).catch(()=>{}),(T.claim||8000)+i*3000)};
+  const watch=()=>{clearTimeout(claimT);if(!R.meta||!R.ready_||R.here_[R.meta.host]||R.isHost())return;const live=R.seats.filter(s=>s&&s.uid&&!s.left&&R.here_[s.uid]).map(s=>s.uid),i=live.indexOf(N.uid);if(i<0)return;claimT=setTimeout(()=>ref(base+'meta/host').set(N.uid).catch(()=>{}),(T.claim||(R.meta.st==='lobby'?2500:8000))+i*2000)};
   listen(base+'meta','value',v=>{if(!v){if(R.meta){R.close();emit('gone')}return}const st=R.meta&&R.meta.st;R.meta=v;hostCheck();emit('room');if(v.st==='lobby'&&st&&st!=='lobby'){pubS=priv=R.pub=null;seen=0;emit('lobby')}},offs);
   listen(base+'seats','value',v=>{R.seats=v?JSON.parse(v):[];watch();emit('room');both()},offs);
   listen(base+'on','value',v=>{R.here_=v||{};R.ready_=true;if(R.host)R.host.poke();watch();emit('room')},offs);
   listen(base+'pub','value',v=>{pubS=v?JSON.parse(v):null;both()},offs);listen(base+'priv/'+N.uid,'value',v=>{priv=v?JSON.parse(v):null;both()},offs);
   listen(ref(base+'chat').limitToLast(60),'child_added',(v,k)=>{const m={id:k,...v};R.chat.push(m);emit('chat',m)},offs);
   R.close=()=>{closed=true;clearTimeout(claimT);offs.splice(0).forEach(f=>f());if(R.host)R.host.stop();R.host=null;const r=ref(base+'on/'+N.uid);r.onDisconnect().cancel();r.remove().catch(()=>{});if(N.room===R)N.room=null};
+  R.back=async()=>{const w=await get(base+'who/'+N.uid).catch(()=>null);if(closed||w===true)return;if(w===false){emit('kicked');return}R.send({t:'join',name:N.profile.name,elo:N.profile.elo})};
   R.leave=async()=>{if(R.isHost()&&R.host)await R.host.quit();else R.send({t:'leave'});await new Promise(r=>setTimeout(r,60));R.close()};
   R.here();return R}
 
@@ -103,11 +106,13 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},de
       else if(a.t==='next'){if(g.phase==='round'){votes[uid]=1;if(R.seats.every((x,j)=>bot(j)||!R.here_[x.uid]&&x.uid!==N.uid||votes[x.uid]))return nextRound()}return}
       else if(a.t==='add')K.add(g,i,a.c);else if(a.t==='play')move(i,Array.isArray(a.c)?a.c:[],['beat','fold','lead','pass'].includes(a.m)?a.m:'fold')}catch(e){}
     commit()}
-  function drop(i){const arr=seats(),u=arr[i].uid,st=R.meta.st;if(st==='play'){arr[i].left=true;R.seats=arr;setSeats(arr,{['who/'+u]:null});if(g&&['play','again','deal'].includes(g.phase)&&(g.phase==='deal'?g.dealer:g.turn)===i)commit()}else{arr[i]=null;setSeats(arr,{['who/'+u]:null})}}
+  function drop(i,kick){const arr=seats(),u=arr[i].uid,st=R.meta.st;if(st==='play'){arr[i].left=true;R.seats=arr;setSeats(arr,{['who/'+u]:null});if(g&&['play','again','deal'].includes(g.phase)&&(g.phase==='deal'?g.dealer:g.turn)===i)commit()}else{arr[i]=null;setSeats(arr,{['who/'+u]:kick?false:null})}}
   const H={stop(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f())},
-    poke(){R.seats.forEach(x=>{if(!x||!x.uid)return;if(R.here_[x.uid]||x.uid===N.uid)delete away[x.uid];else if(!away[x.uid]){away[x.uid]=Date.now();setTimeout(()=>{if(!dead&&g&&away[x.uid]&&Date.now()-away[x.uid]>=AWAY-50){const p=g.phase==='deal'?g.dealer:g.turn;if(['deal','play','again'].includes(g.phase)&&R.seats[p]&&R.seats[p].uid===x.uid)commit()}else if(!dead&&away[x.uid]&&R.meta&&R.meta.st==='lobby'){const i=R.seats.findIndex(y=>y&&y.uid===x.uid);if(i>=0)drop(i)}},AWAY+60)}})},
+    poke(){R.seats.forEach(x=>{if(!x||!x.uid)return;if(R.here_[x.uid]||x.uid===N.uid){delete away[x.uid];return}if(away[x.uid])return;const since=away[x.uid]=Date.now(),still=()=>!dead&&away[x.uid]===since;
+      setTimeout(()=>{if(!still()||!g)return;const p=g.phase==='deal'?g.dealer:g.turn;if(['deal','play','again'].includes(g.phase)&&R.seats[p]&&R.seats[p].uid===x.uid)commit()},AWAY+60);
+      setTimeout(()=>{if(!still()||!R.meta||R.meta.st!=='lobby')return;const i=R.seats.findIndex(y=>y&&y.uid===x.uid);if(i>=0)drop(i)},HOLD)})},
     size(n){const a=seats();const who=a.filter(Boolean);if(who.filter(x=>x.uid).length>n)return false;const keep=who.filter(x=>x.uid).concat(who.filter(x=>x.bot)).slice(0,n);while(keep.length<n)keep.push(null);R.meta.n=n;setSeats(keep,{'meta/n':n});return true},
-    bot(i,name){const a=seats();if(a[i]&&a[i].bot)a[i]=null;else if(!a[i])a[i]={bot:true,name,elo:1000};setSeats(a)},kick(i){if(R.seats[i]&&R.seats[i].uid!==N.uid)drop(i)},
+    bot(i,name){const a=seats();if(a[i]&&a[i].bot)a[i]=null;else if(!a[i])a[i]={bot:true,name,elo:1000};setSeats(a)},kick(i){if(R.seats[i]&&R.seats[i].uid!==N.uid)drop(i,true)},
     async start(){if(R.seats.some(x=>!x))return;const e=await Promise.all(R.seats.map(x=>x.uid?get('profiles/'+x.uid+'/elo').catch(()=>null):1000));if(R.seats.some(x=>!x))return;g=K.newGame(R.seats.map(x=>x.name),rnd);gid=String(now());ack={};ev=null;elo=e.map(x=>Math.floor((Number(x)||1000)+1e-6));rated=R.seats.every(x=>x.uid);R.meta.st='play';put({'meta/st':'play'}).then(()=>commit(400))},
     lobby(){const a=seats().map(x=>x&&x.uid&&!x.left&&(R.here_[x.uid]||x.uid===N.uid)?x:x&&x.bot?x:null),u={'meta/st':'lobby',pub:null,full:null,priv:null};R.seats.forEach(x=>{if(x&&x.uid&&!a.some(y=>y&&y.uid===x.uid))u['who/'+x.uid]=null});clearTimeout(tm);g=null;u.priv=undefined;delete u.priv;R.seats.forEach(x=>{if(x&&x.uid)u['priv/'+x.uid]=null});setSeats(a,u)},
     elo(v){const a=seats(),i=a.findIndex(x=>x&&x.uid===N.uid);if(i>=0){a[i].elo=v;setSeats(a)}},
