@@ -175,13 +175,17 @@ function hud(){const ph=g.phase,my=turn0(),k=g.best?g.best.length:0;
   const[sx,sy]=g.n===6?[46,44]:stock(),tb=$('trump');tb.hidden=ph==='deal';if(ph!=='deal'){tb.style.left=sx+'px';tb.style.top=(g.n===6?sy:g.deck.length?sy+ch*.36+(g.open==null?44:22):sy)+'px';const big=g.open==null;tb.innerHTML=(big?`<i style="color:${g.trump>1?'#cf1f2e':'#15181c'}">${SU[g.trump]}</i>`:'')+(g.deck.length?`${big?t.trump+'<br>':''}${t.deck(g.deck.length)}`:t.trump)+(g.reveal?`<br><small>${t.soonT}</small>`:g.shown?`<br><small><b>${K.RANKS[K.R(g.shown.c)]}${SU[K.S(g.shown.c)]}</b> ${g.shown.p===0&&g.seated!==false?t.hasMe:esc(t.has(g.names[g.shown.p]))}</small>`:'')+(g.mult>1?`<br><b style="color:var(--gold)">${t.roundX(g.mult)}</b>`:'')}
   let m='',a='';const b=(i,x,c='')=>`<button class="btn ${c}" id="${i}">${x}</button>`,E=eff(),left=k-E.length;
   if(net&&!g.seated)m=t.watch;else if(adding)m=t.add
-  ;else if(ph==='deal'&&ready){m=g.round?t.mixLast:t.mixFirst;a=b('mix',t.mix)}
+  ;else if(ph==='deal'&&(g.dealer||g.seated===false)){m=mixing?'':t.mixing(g.names[g.dealer])}
+  else if(ph==='deal'&&ready){m=g.round?t.mixLast:t.mixFirst;a=b('mix',mixLabel())}
   else if(my&&!k){const ok=K.validLead(sel);m=!sel.length?t.turn:ok?'':t.same;a=ok?b('go',t.go):sel.length?'':b('tip',t.tip,'alt')}
   else if(my&&ph==='again'){const ok=K.canBeat(E,g.best,g.trump);m=ok?'':left>0&&E.length?t.more(left):E.length?t.cantOver:t.ask(g.names[g.winner]);a=b('pass',t.pass,'alt')+(ok?b('go',t.over):'')}
   else if(my&&g.out[0]){m=left?t.out(left>0?left:k):'';a=left?b('tip',t.tip,'alt'):b('fold',t.fold)}
   else if(my){const ok=K.canBeat(E,g.best,g.trump),mate=g.winner%g.sides===0;m=left===0?(ok?'':t.cantFold):left<0?t.extra(-left):E.length?t.more(left):mate?t.mate:k>1?t.beatK(k):t.beat1;a=left===0?b('fold',t.fold,'alt')+(ok?b('go',t.beat):''):E.length?'':b('tip',t.tip,'alt')}
   $('msg').textContent=m;$('msg').classList.toggle('bar',adding&&!(net&&!g.nextBot));$('talk').hidden=!net;$('talk').style.top=rowY()-80+'px';$('msg').style.top=rowY()-34+'px';$('row').style.top=rowY()+'px';$('act').innerHTML=a}
 const draw=()=>{place();hud()};
+/* На «Перемешать» даётся 5 секунд, потом колода мешается сама */
+const MIX=5000;let mixAt=0;const mixLabel=()=>{const at=net?g.dl:mixAt,n=Math.ceil((at-(net?NT.now():Date.now()))/1000);return t.mix+(at&&n>0&&n<=5?` (${n})`:'')};
+setInterval(()=>{const e=$('mix');if(!e||!g||g.phase!=='deal')return;const x=mixLabel();if(e.textContent!==x)e.textContent=x;if(!net&&mixAt&&Date.now()>=mixAt)e.click()},200);
 function size(){W=$('tbl').clientWidth;H=$('tbl').clientHeight;if(!W||!g)return;cw=Math.min(W*.215,H*.135,104);ch=cw*1.4;$('cards').style.setProperty('--w',cw+'px');draw()}
 const toast=(x,ms=1500)=>{clearTimeout(tt);$('toast').hidden=true;void $('toast').offsetWidth;$('toast').textContent=x;$('toast').hidden=false;tt=setTimeout(()=>$('toast').hidden=true,ms)};
 /* Новый козырь показываем всем крупно: какая карта и кто взял */
@@ -193,7 +197,7 @@ async function mix(id,next){ready=false;sel=[];stg=[];say={};for(let i=1;i<=6;i+
   const r=K.R(g.trumpCard);toast(t.trumpIs(SU[g.trump])+(r===8||r===0?t.opened(r,g.mult):g.mult>1?`, ${t.roundX(g.mult)}`:''),g.mult>1?2200:1300);await sleep(700)}
 async function loop(){if(net)return;const id=++run,dead=()=>id!==run;ready=false;adding=false;delay=new Map();screen(g?'tbl':'start');save();if(!g)return;size();
   while(!dead()){save();draw();const ph=g.phase;
-    if(ph==='deal'){if(!g.dealer){ready=true;hud();return}await sleep(800);if(dead())return;await mix(id)}
+    if(ph==='deal'){if(!g.dealer){ready=true;mixAt=Date.now()+MIX;hud();return}await sleep(800);if(dead())return;await mix(id)}
     else if(ph==='play'||ph==='again'){if(!g.turn){ready=true;draw();return}if(N.some((_,c)=>canAdd(c))){adding=true;addT=Date.now()+WAIT;draw();while(!dead()&&(Date.now()<addT||drag&&drag.on))await sleep(80);adding=false;if(dead())return;draw();await sleep(250)}else await sleep(850);
       if(dead())return;const p=g.turn,m=K.think(g,p);act(p,m.cards,m.mode)}
     else if(ph==='trick'){await sleep(1250);if(dead())return;const d=[...g.deck];say={};K.collect(g);const got=d.filter(c=>!g.deck.includes(c));delay=new Map(got.map((c,i)=>[c,480+i*110]));draw();await sleep(950+got.length*110);if(dead())return;delay=new Map();if(g.changed)await reveal()}
@@ -251,7 +255,7 @@ $('cards').onpointermove=e=>{const d=drag;if(!d||e.pointerId!==d.id)return;const
 const end=ok=>e=>{const d=drag;if(!d||e.pointerId!==d.id)return;drag=null;$('rim').classList.remove('hot');if(!d.on)return ok&&tap(d.c);d.grp.forEach(c=>N[c].classList.remove('drag'));void $('cards').offsetWidth;if(ok&&d.hot&&(turn0()||adding))drop(d.c);else{if(ok&&!d.hot&&d.y2>d.y+ch*.5&&stg.includes(d.c))stg=stg.filter(x=>x!==d.c);draw()}};
 $('cards').onpointerup=end(true);$('cards').onpointercancel=end(false);
 $('cards').onkeydown=e=>{const n=e.target.closest('.mine');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();tap(+n.dataset.c)}};
-$('act').onclick=e=>{const i=e.target.id;if(i==='mix'&&ready&&net){ready=false;tell({t:'mix'});hud()}else if(i==='mix'&&ready){const id=++run;mix(id).then(()=>{if(id===run)loop()})}else if(i==='tip'){stg=[];sel=K.think(g,0).cards;draw()}else if(i==='pass')mine('pass');else if(i==='go')mine('beat');else if(i==='fold')mine('fold')};
+$('act').onclick=e=>{const i=e.target.id;if(i==='mix'&&ready&&net){ready=false;tell({t:'mix'});hud()}else if(i==='mix'&&ready){ready=false;mixAt=0;const id=++run;mix(id).then(()=>{if(id===run)loop()})}else if(i==='tip'){stg=[];sel=K.think(g,0).cards;draw()}else if(i==='pass')mine('pass');else if(i==='go')mine('beat');else if(i==='fold')mine('fold')};
 $('resb').onclick=e=>{if(net){if(e.target.id==='home')leaveRoom();else if(e.target.id==='cont'){if(g.phase==='over'){if(NT.room&&NT.room.host)NT.room.host.lobby()}else if(g.seated===false||(g.result.out||[]).includes(0))$('res').close();else{tell({t:'next'});e.target.disabled=true}}return}if(e.target.id==='home'){$('res').close();g=null;return loop()}if(e.target.id!=='cont')return;$('res').close();if(g.phase==='over'||g.rec)start();else{K.next(g);loop()}};
 $('res').oncancel=e=>e.preventDefault();
 document.querySelectorAll('[data-rules]').forEach(b=>b.onclick=()=>show('rules'));
@@ -338,7 +342,7 @@ $('talk').onclick=openChat;$('ems').onclick=$('phr').onclick=e=>{const b=e.targe
 $('cf').onsubmit=e=>{e.preventDefault();const x=$('cin').value.trim();if(x&&NT.room){NT.room.say(x);$('cin').value=''}};
 /* Часы хода */
 setInterval(()=>{const el=$('tm');if(!net||!g||!g.dl||$('tbl').hidden){el.hidden=true;return}const ph=g.phase,left=Math.ceil((g.dl-NT.now())/1000);if(ph==='round'){const c=$('cont');if(c&&$('res').open&&!c.disabled&&g.seated!==false&&!(g.result.out||[]).includes(0))c.textContent=t.net.next(Math.max(0,left));el.hidden=true;return}
-  const p=ph==='deal'?g.dealer:g.turn;if(!['deal','play','again'].includes(ph)||left>15||left<0||p==null){el.hidden=true;return}const[x,y]=p?seat(p):[60,rowY()-2];el.hidden=false;el.textContent=left;el.style.left=x+(p?26:0)+'px';el.style.top=y-(p?18:20)+'px'},300);
+  const p=ph==='deal'?g.dealer:g.turn;if(!['deal','play','again'].includes(ph)||left>15||left<0||p==null||ph==='deal'&&!p&&g.seated!==false){el.hidden=true;return}const[x,y]=p?seat(p):[60,rowY()-2];el.hidden=false;el.textContent=left;el.style.left=x+(p?26:0)+'px';el.style.top=y-(p?18:20)+'px'},300);
 NT.on={pub:x=>{if(!net)return;queue.push(x);pump()},room:()=>{const R=NT.room;if(!net||!R)return;R.nm=R.nm||{};R.seats.forEach(s=>{if(s&&s.uid)R.nm[s.uid]=s.name});if(!$('lob').hidden)lobby();else if(g&&lastPub){seatInfo(g);hud()}
     if(R.meta&&R.meta.st==='lobby'&&R.seats.length&&R.was&&R.seat()<0){R.was=false;R.back()}else if(R.seat()>=0)R.was=true;if($('res').open&&g&&g.phase==='over'&&R.isHost()&&$('cont').disabled){$('cont').disabled=false;$('cont').textContent=t.net.backRoom}},
   waiting:()=>{if(!net)$('fe').textContent=t.net.waiting},

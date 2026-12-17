@@ -89,7 +89,7 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},away={},de
     if(ph==='over')return;if(ph==='trick')return go(1500*(T.k||1),()=>{const d=g.deck.length;K.collect(g);ev=null;commit(g.phase==='play'?900+(d-g.deck.length)*110+(g.changed?2300:0):600)});
     if(ph==='round'){votes={};dl=now()+anim+(T.round||14000);return go(anim+(T.round||14000),nextRound)}
     const p=ph==='deal'?g.dealer:g.turn;if(bot(p))return go(anim+(ph!=='deal'&&g.plays.length===1&&!bot(g.plays[0].p)?T.bot||2600:T.bot||1100),auto);
-    dl=now()+anim+TURN;go(anim+TURN+1200,auto)}
+    const wait=ph==='deal'?T.mix||5000:TURN;dl=now()+anim+wait;go(anim+wait+(ph==='deal'?300:1200),auto)}
   function nextRound(){K.next(g);votes={};ev=null;commit(500)}
   function dealNow(){K.deal(g,rnd);ev=null;return commit(1140+240+g.n*390+(T.bot?0:1500))}
   function auto(){if(g.phase==='deal')return dealNow();const p=g.turn,m=K.think(g,p);move(p,m.cards,m.mode);commit()}
