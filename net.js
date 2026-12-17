@@ -5,19 +5,24 @@ const CFG={apiKey:"AIzaSyBFSBrb4xITrcomDt531Qi6qAqfJX8x5J0",authDomain:"kozel-on
 const TURN=T.turn||30000,AWAY=T.away||60000,ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const N={uid:null,google:false,skew:0,connected:false,profile:null,friends:{},inbox:{f:{},i:{}},room:null,on:{}};
 let db,auth,offs=[],lastAct=0;
-const emit=(k,v)=>{const f=N.on[k];if(f)f(v)},ref=p=>db.ref(p),now=()=>Date.now()+N.skew,get=async p=>(await ref(p).get()).val();
+const emit=(k,v)=>{const f=N.on[k];if(f)f(v)},ref=p=>db.ref(p),now=()=>Date.now()+N.skew,pause=t=>new Promise(r=>setTimeout(r,t)),limit=(p,t,c)=>Promise.race([p,pause(t).then(()=>{throw Object.assign(Error(c),{code:c})})]);
+/* Чтение с запасом терпения: на слабом мобильном интернете ждём и пробуем ещё раз */
+const get=async p=>{for(let i=0;;i++)try{return(await limit(ref(p).once('value'),12000,'db/timeout')).val()}catch(e){if(i>=2)throw e;await pause(700*(i+1))}};
 const listen=(p,ev,f,list=offs)=>{const r=typeof p==='string'?ref(p):p,h=s=>f(s.val(),s.key);r.on(ev,h,()=>{});list.push(()=>r.off(ev,h))};
 const key=n=>n.trim().toLowerCase().normalize('NFC').replace(/\s+/g,' ').replace(/[.#$\[\]\/\u0000-\u001f]/g,'_');
 const clean=n=>String(n).replace(/\s+/g,' ').trim().slice(0,14);
 
 /* ---------- вход и профиль ---------- */
 let begun=null;
-function begin(){return begun||(begun=(async()=>{const fb=root.firebase;fb.initializeApp(CFG);auth=fb.auth();db=fb.database();
-  if(root.KOZEL_EMU){auth.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});db.useEmulator('127.0.0.1',9000)}
+let inited=false;
+function init(){if(inited)return;const fb=root.firebase;if(!fb.apps.length)fb.initializeApp(CFG);auth=fb.auth();db=fb.database();
+  if(root.KOZEL_EMU){auth.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});db.useEmulator('127.0.0.1',9000)}inited=true;
   db.ref('.info/serverTimeOffset').on('value',s=>N.skew=s.val()||0);
   db.ref('.info/connected').on('value',s=>{N.connected=!!s.val();emit('conn',N.connected);if(N.connected&&N.uid)presence()});
-  await new Promise((ok,no)=>{const off=auth.onAuthStateChanged(u=>{if(u){off();ok()}else auth.signInAnonymously().catch(no)},no)});
-  await login()})().catch(e=>{begun=null;try{root.firebase.app().delete()}catch(x){}throw e}))}
+  /* Телефон вернулся из другого приложения: сразу поднимаем связь, не дожидаясь таймеров */
+  const wake=()=>{if(document.visibilityState==='visible'&&!N.connected){db.goOffline();db.goOnline()}};document.addEventListener('visibilitychange',wake);root.addEventListener('online',wake)}
+const user=()=>new Promise(ok=>{const off=auth.onAuthStateChanged(u=>{off();ok(u)})});
+function begin(){return begun||(begun=(async()=>{init();for(let i=0;;i++)try{if(!await limit(user(),8000,'auth/slow'))await limit(auth.signInAnonymously(),12000,'auth/timeout');await login();return}catch(e){if(i>=3||/api-key|operation-not-allowed|admin-restricted/.test(e.code||''))throw e;await pause(800*(i+1))}})().catch(e=>{begun=null;throw e}))}
 async function login(){offs.forEach(f=>f());offs=[];const u=auth.currentUser;N.uid=u.uid;N.google=u.providerData.some(p=>p.providerId==='google.com');N.friends={};N.inbox={f:{},i:{}};
   N.profile=await get('profiles/'+N.uid);presence();
   listen('friends/'+N.uid,'value',async v=>{const ids=Object.keys(v||{});for(const i of ids)if(!N.friends[i]){N.friends[i]={uid:i,name:'…',elo:1000.1,on:false};listen('profiles/'+i,'value',p=>{if(N.friends[i]&&p){Object.assign(N.friends[i],p);emit('friends')}});listen('online/'+i,'value',o=>{if(N.friends[i]){N.friends[i].on=!!o;emit('friends')}})}

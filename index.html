@@ -253,12 +253,15 @@ const bub=p=>`<div class="say ${EM.includes(talk[p].x)?'em':'tk'}">${esc(talk[p]
 const said=x=>/^#\d$/.test(x)?t.phr[+x[1]]:x;
 const tell=a=>{if(NT.room){myAct=NT.room.send(a);actAt=Date.now()}};
 const netAdd=()=>{adding=!!g&&g.seated&&N.some((_,c)=>canAdd(c))};
-async function nickSave(inp,err){const r=await NT.rename(inp.value).catch(()=>'fail');if(r==='ok'){$('nick').value=NT.profile.name;save();return true}err.textContent=r==='taken'?t.net.taken:r==='fail'?t.net.fail:t.net.nickQ;return false}
+async function nickSave(inp,err){err.textContent=t.net.saving;const r=await NT.rename(inp.value).catch(e=>{errAt=e.code||String(e.message||e).slice(0,60);return'fail'});err.textContent='';if(r==='ok'){$('nick').value=NT.profile.name;save();return true}err.textContent=r==='taken'?t.net.taken:r==='fail'?failed():t.net.nickQ;return false}
 /* Подключение и раздел «С друзьями» */
 let pend=null,pulled=false,netSt='';
 const shown=e=>{const u=ST.unpack(e);return u.cal?t.net.calS(u.n):u.elo};
 /* Подключаемся сразу при открытии: ник, друзья и рейтинг нужны прямо в меню */
-async function connect(){netSt='conn';home();try{await NT.begin();if(!pulled){pulled=true;await pull()}netSt='ok'}catch(e){netSt='fail'}home();return netSt==='ok'}
+let trying=null,errAt='',again=0;
+const connect=()=>trying||(trying=(async()=>{netSt='conn';home();try{await NT.begin();if(!pulled){await pull();pulled=true}netSt='ok';['ne','fe'].forEach(i=>{if($(i).textContent.startsWith(t.net.fail))$(i).textContent=''})}catch(e){netSt='fail';errAt=e.code||String(e.message||e).slice(0,60);clearTimeout(again);again=setTimeout(()=>{if(netSt==='fail')connect()},6000)}home();return netSt==='ok'})().finally(()=>trying=null));
+const failed=()=>t.net.fail+(errAt?` (${errAt})`:'');
+addEventListener('online',()=>{if(netSt==='fail')connect()});
 async function openRoom(code){pend=code;$('fe').textContent=t.net.conn;if(netSt!=='ok'&&!await connect()){pend=null;$('fe').textContent=t.net.fail;return}
   if(NT.profile){pend=null;return enterRoom(code)}$('fe').textContent='';home();$('nn').focus()}
 function home(){const n=t.net,known=!!NT.profile||!!ls.get('kozel-on')&&netSt!=='ok';$('reg').hidden=known;$('prof').hidden=!known;$('regT').textContent=pend?n.call(pend):n.nickT;$('gg').hidden=!NT.profile||NT.google;
@@ -267,14 +270,14 @@ function home(){const n=t.net,known=!!NT.profile||!!ls.get('kozel-on')&&netSt!==
   const all=[{me:1,uid:NT.uid,name:NT.profile.name,elo:ST.pack(F),on:true},...Object.values(NT.friends)].map(f=>({...f,u:ST.unpack(f.elo)})).sort((x,y)=>x.u.cal-y.u.cal||y.u.elo-x.u.elo||x.name.localeCompare(y.name));
   $('fll').innerHTML=all.map((f,i)=>`<div class="fr ${f.me?'me':''}"><span class="no">${f.u.cal?'–':i+1}</span><div><b>${esc(f.name)}</b><small class="${f.on&&!f.me?'o':''}">${f.me?n.you:f.on?n.on:n.off}</small></div><span class="e">${f.u.cal?`<small>${n.calS(f.u.n)}</small>`:f.u.elo}</span>${f.me?'<span></span>':`<button type="button" class="x" data-a="del" data-i="${esc(f.uid)}" aria-label="${n.del}: ${esc(f.name)}">✕</button>`}</div>`).join('')+(all.length<2?`<p class="note" style="margin-top:10px">${n.noF}</p>`:'')}
 $('frs').onclick=e=>{const x=e.target.closest('[data-a]');if(!x)return;const i=x.dataset.i,a=x.dataset.a;if(a==='retry')connect();else if(a==='acc')NT.accept(i).catch(()=>{});else if(a==='dec')NT.decline(i);else if(!x.dataset.s){x.dataset.s=1;x.classList.add('s');x.textContent=t.net.delQ;setTimeout(()=>x.isConnected&&home(),3000)}else NT.unfriend(i)};
-$('nf').onsubmit=async e=>{e.preventDefault();$('ne').textContent='';if(netSt!=='ok'&&!await connect()){$('ne').textContent=t.net.fail;return}if(await nickSave($('nn'),$('ne'))){menu();home();if(pend){const c=pend;pend=null;enterRoom(c)}}};
+$('nf').onsubmit=async e=>{e.preventDefault();$('ne').textContent=netSt==='ok'?'':t.net.conn;if(netSt!=='ok'&&!await connect()){$('ne').textContent=failed();return}if(await nickSave($('nn'),$('ne'))){menu();home();if(pend){const c=pend;pend=null;enterRoom(c)}}};
 /* Ник ещё не сохранён, но уже вписан: сохраняем сами и идём дальше */
-const need=async()=>{if(NT.profile)return false;$('fe').textContent=t.net.conn;if(netSt!=='ok'&&!await connect()){$('fe').textContent=t.net.fail;return true}$('fe').textContent='';if(NT.profile)return false;
+const need=async()=>{if(NT.profile)return false;$('fe').textContent=t.net.conn;if(netSt!=='ok'&&!await connect()){$('fe').textContent=failed();return true}$('fe').textContent='';if(NT.profile)return false;
   if($('nn').value.trim()&&await nickSave($('nn'),$('ne'))){menu();home();return false}if(!$('ne').textContent)$('ne').textContent=t.net.nickQ;$('start').scrollTop=0;$('nn').focus();return true};
 $('mk').onclick=async()=>{if(await need())return;$('mk').disabled=true;$('fe').textContent=t.net.conn;try{await NT.create(+dump().n);$('fe').textContent='';inRoom()}catch(e){$('fe').textContent=t.net.fail}$('mk').disabled=false};
 $('jf').onsubmit=async e=>{e.preventDefault();const c=$('code').value.trim();if(!c)return $('code').focus();if(!await need())enterRoom(c)};
 $('af').onsubmit=async e=>{e.preventDefault();const n=t.net;if(!$('fa').value.trim())return $('fa').focus();const x=await NT.addFriend($('fa').value).catch(()=>'fail');if(['sent','ok'].includes(x))$('fa').value='';$('ae').textContent={none:n.aNone,self:n.aSelf,already:n.aAlready,sent:n.aSent,ok:n.aOk}[x]||n.fail};
-async function goGoogle(){$('ge').textContent='';if(netSt!=='ok'&&!await connect())return;try{await NT.signGoogle();await pull();home();if(NT.profile&&pend){const c=pend;pend=null;enterRoom(c)}}catch(e){if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')$('ge').textContent=t.net.gF}}
+async function goGoogle(){$('ge').textContent='';if(netSt!=='ok'&&!await connect())return;try{await NT.signGoogle();await pull();home();if(NT.profile&&pend){const c=pend;pend=null;enterRoom(c)}}catch(e){if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')$('ge').textContent=e.code==='auth/unauthorized-domain'?t.net.gD2:`${t.net.gF} (${e.code||'?'})`}}
 $('gg').onclick=$('gi').onclick=goGoogle;
 const inApp=()=>/Instagram|FBAN|FBAV|Telegram|Line\//i.test(navigator.userAgent)||self.TelegramWebviewProxy?`<p class="err">${t.net.inapp}</p>`:'';
 async function enterRoom(code){const n=t.net;$('fe').textContent=n.conn;let x;try{x=await NT.join(code)}catch(e){x='fail'}if(x==='ok'){$('fe').textContent='';$('code').value='';return inRoom()}ls.set('kozel-room',null);history.replaceState(null,'',location.pathname+location.search);$('fe').textContent=n[x]||n.fail}
