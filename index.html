@@ -57,7 +57,7 @@ fieldset{border:0;margin:0;padding:0}.seg{display:grid;grid-template-columns:rep
 #rim{position:absolute;inset:6px;border:2px solid #f6c94538;border-radius:30px;pointer-events:none}#rim.hot{border-color:var(--gold);background:#f6c94514}
 .c{position:absolute;left:0;top:0;width:var(--w);height:calc(var(--w)*1.4);transition:transform .42s cubic-bezier(.25,.8,.35,1);pointer-events:none}
 .c .in{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .34s;transition-delay:inherit}.c .b{transform:rotateY(180deg);background-position:0 100%}.c.dn .in{transform:rotateY(180deg)}
-.c.mine{pointer-events:auto;touch-action:none;cursor:grab}.c.drag{transition:none}.c .f{transition:filter .2s}.c.dim .f{filter:brightness(.78)}.c.tr .a{box-shadow:0 0 0 2px var(--gold),0 2px 6px #0007}.c.sel .a{box-shadow:0 0 0 3px #fff,0 8px 16px #0008}
+.c.mine{pointer-events:auto;touch-action:none;cursor:grab}.c.drag{transition:none}.c .f{transition:filter .2s}.c.dim .f{filter:brightness(.6) saturate(.7)}.c.ok .a{box-shadow:0 0 0 3px var(--gold),0 0 14px #f5c84299,0 2px 6px #0007}.c.tr .a{box-shadow:0 0 0 2px var(--gold),0 2px 6px #0007}.c.sel .a{box-shadow:0 0 0 3px #fff,0 8px 16px #0008}
 .seat{position:absolute;z-index:200;width:94px;margin:-27px 0 0 -47px;text-align:center;font-size:13px;line-height:1.2;pointer-events:none;text-shadow:0 1px 3px #000a}
 .av{display:block;width:54px;height:54px;margin:auto;border-radius:50%;border:3px solid var(--c);overflow:hidden;box-shadow:0 3px 8px #0007;transition:transform .25s}.on .av{transform:scale(1.1);animation:pu 1.1s infinite}@keyframes pu{50%{box-shadow:0 0 0 7px #fff5}}
 .nm{font-weight:700;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:break-word;line-height:1.1;margin-top:3px}.pt{color:var(--c);font-weight:500}
@@ -174,10 +174,10 @@ function layout(){const o=Array(36),m=mid(),put=(c,x,y,r,s,up,z)=>o[c]={x,y,r,s,
   
   g.won.forEach((w,sd)=>{const[x,y]=sd?seat(sd):[W-34,rowY()-74];w.forEach((c,i)=>put(c,sd?x+(x>W*.5?-38:38):x,(sd?y+20:y)-i*.4,(c*37)%30-15,.3,false,5+i))});
   return o}
-function place(){if(!g)return;const o=layout(),my=turn0();
+function place(){if(!g)return;const o=layout(),my=turn0();const can=my&&g.best&&!g.out[0]&&!adding&&g.seated!==false?(()=>{const ch=[...stg,...sel];return new Set(K.options(g,0).filter(o=>ch.every(c=>o.includes(c))).flat())})():null;
   N.forEach((e,c)=>{const q=o[c];if(!q)return;const mine=g.seated!==false&&['play','again','trick'].includes(g.phase)&&g.hands[0].includes(c);
     e.style.transitionDelay=(delay.get(c)||0)+'ms';e.style.zIndex=q.z;e.style.transform=`translate3d(${q.x-cw/2}px,${q.y-ch/2}px,0) rotate(${q.r}deg) scale(${q.s})`;
-    e.className='c'+(q.up?'':' dn')+(mine?' mine':'')+(mine&&K.S(c)===g.trump?' tr':'')+(mine&&sel.includes(c)?' sel':'')+((adding&&mine&&!canAdd(c))||my&&g.best&&!g.out[0]&&mine&&!sel.includes(c)&&!stg.includes(c)&&!g.best.some(b=>hit(c,b))?' dim':'');
+    e.className='c'+(q.up?'':' dn')+(mine?' mine':'')+(mine&&K.S(c)===g.trump&&!can?' tr':'')+(mine&&can&&can.has(c)&&!sel.includes(c)?' ok':'')+(mine&&sel.includes(c)?' sel':'')+((adding&&mine&&!canAdd(c))||can&&mine&&!sel.includes(c)&&!stg.includes(c)&&!can.has(c)?' dim':'');
     if(mine){e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-pressed',sel.includes(c));e.setAttribute('aria-label',t.rank[K.R(c)]+', '+t.suit[K.S(c)])}else{e.removeAttribute('tabindex');e.removeAttribute('role');e.removeAttribute('aria-label');e.removeAttribute('aria-pressed')}})}
 const paint=(el,h)=>{if(el._h!==h){el._h=h;el.innerHTML=h}};
 function eyeUI(){const R=net&&NT.room,b=$('eyeB');if(!R){b.hidden=true;return}const w=Object.values(R.watchers||{});b.hidden=false;paint(b,eye+w.length);b.setAttribute('aria-label',t.net.watchers+': '+w.length)}
@@ -194,7 +194,7 @@ function hud(){eyeUI();const ph=g.phase,my=turn0(),k=g.best?g.best.length:0;
   else if(my&&!k){const ok=K.validLead(sel);m=!sel.length?t.turn:ok?'':t.same;a=ok?b('go',t.go):sel.length?'':b('tip',t.tip,'alt')}
   else if(my&&ph==='again'){const ok=K.canBeat(E,g.best,g.trump);m=ok?'':left>0&&E.length?t.more(left):E.length?t.cantOver:t.ask(g.names[g.winner]);a=b('pass',t.pass,'alt')+(ok?b('go',t.over):'')}
   else if(my&&g.out[0]){m=left?t.out(left>0?left:k):'';a=left?b('tip',t.tip,'alt'):b('fold',t.fold)}
-  else if(my){const ok=K.canBeat(E,g.best,g.trump),mate=g.winner%g.sides===0;m=left===0?(ok?'':t.cantFold):left<0?t.extra(-left):E.length?t.more(left):mate?t.mate:k>1?t.beatK(k):t.beat1;a=left===0?b('fold',t.fold,'alt')+(ok?b('go',t.beat):''):E.length?'':b('tip',t.tip,'alt')}
+  else if(my){const ok=K.canBeat(E,g.best,g.trump),mate=g.winner%g.sides===0;m=left===0?(ok?'':t.cantFold):left<0?t.extra(-left):E.length?t.more(left):mate?t.mate:!K.options(g,0).length?t.noBeat(k):k>1?t.beatK(k):t.beat1;a=left===0?b('fold',t.fold,'alt')+(ok?b('go',t.beat):''):E.length?'':b('tip',t.tip,'alt')}
   $('msg').textContent=m;$('msg').classList.toggle('bar',adding&&!(net&&!g.nextBot));$('talk').hidden=!net;$('talk').style.top=rowY()-80+'px';$('msg').style.top=rowY()-34+'px';$('row').style.top=rowY()+'px';paint($('act'),a)}
 const draw=()=>{place();hud()};
 /* На «Перемешать» даётся 5 секунд, потом колода мешается сама */
