@@ -231,7 +231,7 @@ const table=(names,log,tot)=>`<table><thead><tr><th>${t.rnd}</th>${names.map(n=>
 const calNow=()=>ST.cal(net?F:P),sides=()=>g.tot.map((_,i)=>team0(i));
 function result(){const r=g.result,out=r.out||[],mineOut=g.seated!==false&&out.includes(0),over=g.phase==='over'||!net&&mineOut,mid=!over&&out.length>0;
   if((over||mineOut)&&!g.place)g.place=K.places(g);
-  if(net){if((over||mineOut)&&!g.rec&&g.seated!==false)netRecord()}else if(over&&!g.rec){g.rec=ST.record(P,g,Date.now(),g.names0.map((_,i)=>i?AI.LV[(g.lv||3)-1].elo:P.elo));P.games[P.games.length-1].lv=g.lv||3;ls.set('kozel-stats',P);if(NT.uid)NT.saveStats('bots',P);save();menu()}
+  if(net){if((over||mineOut)&&!g.rec&&!(NT.room&&NT.room.watching))netRecord()}else if(over&&!g.rec){g.rec=ST.record(P,g,Date.now(),g.names0.map((_,i)=>i?AI.LV[(g.lv||3)-1].elo:P.elo));P.games[P.games.length-1].lv=g.lv||3;ls.set('kozel-stats',P);if(NT.uid)NT.saveStats('bots',P);save();menu()}
   const rate=!g.rec?'':g.unrated?`<p class="note">${t.net.unrated}</p>`:calNow()>0?`<div class="ed"><span>${t.net.cal(ST.CAL-calNow())}</span></div><p class="note">${t.net.calT(calNow())}</p>`:ST.rated(net?F:P)===ST.CAL?`<div class="ed"><span><b style="font-size:18px">${t.net.calOk(g.rec.e1,t.titles[ST.title(g.rec.e1)])}</b></span></div>`:`<div class="ed"><span>${t.elo}</span><span>${g.rec.e0} → <b>${g.rec.e1}</b> <span class="${g.rec.e1<g.rec.e0?'dw':'up'}">${sgn(g.rec.e1-g.rec.e0)}</span></span></div>`;
   const goat=g.place?g.place.flatMap((x,i)=>x===Math.max(...g.place)?[team0(i)]:[]).join(', '):'',final=over||mineOut,host=NT.room&&NT.room.isHost();
   /* Карты, взятые стороной за раунд: сначала дорогие, карты без очков приглушены */
