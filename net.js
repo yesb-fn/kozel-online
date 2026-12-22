@@ -55,6 +55,8 @@ async function create(n){for(let i=0;i<8;i++){const code=Array.from({length:4},(
   const me={uid:N.uid,name:N.profile.name,elo:N.profile.elo};
   await ref('rooms/'+code).set({meta:{host:N.uid,n,st:'lobby',t:root.firebase.database.ServerValue.TIMESTAMP},seats:JSON.stringify([me,...Array(n-1).fill(null)]),who:{[N.uid]:true}});return enter(code)}throw Error('code')}
 const stale=async code=>{const p=await get(`rooms/${code}/pub`).catch(()=>null);if(!p)return false;try{const x=JSON.parse(p);return x.phase==='over'||now()-(x.at||0)>(T.stale||2700000)}catch(e){return true}};
+/* Смотреть чужую игру: без места за столом, только видно стол и чат */
+async function spectate(code){const m=await get(`rooms/${code}/meta`);if(!m)return'none';enter(code,true);return'ok'}
 async function join(code){code=String(code).toUpperCase().replace(/[^A-Z0-9]/g,'');if(!code)return'none';const m=await get(`rooms/${code}/meta`);if(!m)return'none';
   if((await get(`rooms/${code}/who/${N.uid}`))!==true){if(m.st!=='lobby')return await stale(code)?'old':'started';const r=enter(code);await r.here();r.send({t:'join',name:N.profile.name,elo:N.profile.elo});
     /* Впускает ведущий. Если он вышел в другое приложение, заявка ждёт его в базе: не отказываем, а ждём */
@@ -63,11 +65,11 @@ async function join(code){code=String(code).toUpperCase().replace(/[^A-Z0-9]/g,'
   if(m.st!=='lobby'&&await stale(code)&&!Object.keys(await get(`rooms/${code}/on`)||{}).some(u=>u!==N.uid))return'old';
   enter(code);return'ok'}
 
-function enter(code){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}const base='rooms/'+code+'/',offs=[];
-  const R=N.room={code,meta:null,seats:[],here_:{},pub:null,hand:null,host:null,chat:[]};let pubS=null,priv=null,claimT=0,closed=false,seen='',beat=0,last=0;
-  R.here=()=>{const r=ref(base+'on/'+N.uid);r.onDisconnect().remove();return r.set(true).catch(()=>{})};
+function enter(code,spec=false){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}const base='rooms/'+code+'/',offs=[];
+  const R=N.room={code,meta:null,seats:[],here_:{},pub:null,hand:null,host:null,chat:[],watching:spec,watchers:{}};const mark=()=>ref(base+(R.watching?'watch/':'on/')+N.uid),markV=()=>R.watching?N.profile.name:true;let pubS=null,priv=null,claimT=0,closed=false,seen='',beat=0,last=0;
+  R.here=()=>{const r=mark();r.onDisconnect().remove();return r.set(markV()).catch(()=>{})};
   /* Проверка связи каждые 7 секунд: телефон часто думает, что он в сети, хотя соединение уже умерло */
-  beat=setInterval(()=>{if(!N.connected||document.visibilityState==='hidden')return;let ok=false;ref(base+'on/'+N.uid).set(true).then(()=>ok=true,()=>ok=true);setTimeout(()=>{if(!ok&&!closed&&N.connected&&document.visibilityState!=='hidden'){db.goOffline();db.goOnline()}},5000)},T.beat||7000);
+  beat=setInterval(()=>{if(!N.connected||document.visibilityState==='hidden')return;let ok=false;mark().set(markV()).then(()=>ok=true,()=>ok=true);setTimeout(()=>{if(!ok&&!closed&&N.connected&&document.visibilityState!=='hidden'){db.goOffline();db.goOnline()}},5000)},T.beat||7000);
   R.link=on=>{if(R.host)R.host.link(on)};
   R.send=a=>{lastAct=Math.max(lastAct+1,Math.floor(now()));const id=String(lastAct).padStart(14,'0');ref(base+'act/'+N.uid+'/'+id).set(JSON.stringify(a)).catch(()=>{});return id};
   R.seat=()=>R.seats.findIndex(s=>s&&s.uid===N.uid&&!s.left);R.isHost=()=>!!R.meta&&R.meta.host===N.uid;
@@ -76,25 +78,31 @@ function enter(code){if(N.room){if(N.room.cancel)N.room.cancel();N.room.close()}
   const hostCheck=()=>{if(closed||!R.meta)return;if(R.isHost()){if(!R.host)R.host=Host(R,base)}else if(R.host){R.host.stop();R.host=null}watch()};
   R.recheck=()=>hostCheck();
   /* Создатель пропал: игру подхватывает следующий, кто на связи */
-  const watch=()=>{clearTimeout(claimT);if(!R.meta||!R.ready_||R.here_[R.meta.host]||R.isHost())return;const live=R.seats.filter(s=>s&&s.uid&&!s.left&&R.here_[s.uid]).map(s=>s.uid),i=live.indexOf(N.uid);if(i<0)return;claimT=setTimeout(()=>ref(base+'meta/host').set(N.uid).catch(()=>{}),(T.claim||2000)+i*1200)};
+  const watch=()=>{clearTimeout(claimT);if(R.watching||!R.meta||!R.ready_||R.here_[R.meta.host]||R.isHost())return;const live=R.seats.filter(s=>s&&s.uid&&!s.left&&R.here_[s.uid]).map(s=>s.uid),i=live.indexOf(N.uid);if(i<0)return;claimT=setTimeout(()=>ref(base+'meta/host').set(N.uid).catch(()=>{}),(T.claim||2000)+i*1200)};
   listen(base+'meta','value',v=>{if(!v){if(R.meta){R.close();emit('gone')}return}const st=R.meta&&R.meta.st;R.meta=v;hostCheck();emit('room');if(v.st==='lobby'&&st&&st!=='lobby'){pubS=priv=R.pub=null;seen='';emit('lobby')}},offs);
   listen(base+'seats','value',v=>{R.seats=v?JSON.parse(v):[];watch();emit('room');both()},offs);
   listen(base+'on','value',v=>{R.here_=v||{};R.ready_=true;
     /* Сервер с опозданием закрыл моё старое соединение и стёр отметку «в сети»: ставлю обратно */
-    if(!closed&&N.connected&&!R.here_[N.uid]&&Date.now()-last>400){last=Date.now();R.here()}if(R.host){R.host.poke();R.host.check()}watch();emit('room')},offs);
+    if(!closed&&!R.watching&&N.connected&&!R.here_[N.uid]&&Date.now()-last>400){last=Date.now();R.here()}if(R.host){R.host.poke();R.host.check()}watch();emit('room')},offs);
   listen(base+'pub','value',v=>{pubS=v?JSON.parse(v):null;both()},offs);listen(base+'priv/'+N.uid,'value',v=>{priv=v?JSON.parse(v):null;both()},offs);
+  listen(base+'watch','value',v=>{R.watchers=v||{};if(R.host)R.host.live();emit('room')},offs);
   listen(ref(base+'chat').limitToLast(60),'child_added',(v,k)=>{const m={id:k,...v};R.chat.push(m);emit('chat',m)},offs);
-  R.close=()=>{closed=true;clearInterval(beat);clearTimeout(claimT);offs.splice(0).forEach(f=>f());if(R.host)R.host.stop();R.host=null;const r=ref(base+'on/'+N.uid);r.onDisconnect().cancel();r.remove().catch(()=>{});if(N.room===R)N.room=null};
+  R.close=()=>{closed=true;clearInterval(beat);clearTimeout(claimT);offs.splice(0).forEach(f=>f());if(R.host)R.host.stop();R.host=null;const r=mark();r.onDisconnect().cancel();r.remove().catch(()=>{});if(N.room===R)N.room=null};
   R.back=async()=>{const w=await get(base+'who/'+N.uid).catch(()=>null);if(closed||w===true)return;if(w===false){emit('kicked');return}R.send({t:'join',name:N.profile.name,elo:N.profile.elo})};
-  R.leave=async()=>{if(R.isHost()&&R.host)await R.host.quit();else R.send({t:'leave'});await new Promise(r=>setTimeout(r,60));R.close()};
+  R.leave=async()=>{if(R.watching){R.close();return}if(R.isHost()&&R.host)await R.host.quit();else R.send({t:'leave'});await new Promise(r=>setTimeout(r,60));R.close()};
   R.here();return R}
 
+/* ---------- открытые комнаты и общий рейтинг ---------- */
+function rooms(cb){const q=ref('live').orderByChild('t').limitToLast(40),h=s=>{const o=[];s.forEach(x=>{const v=x.val();if(v&&now()-v.t<20*60000)o.push({code:x.key,...v})});cb(o.reverse())};q.on('value',h,()=>cb(null));return()=>q.off('value',h)}
+async function top(){const s=await limit(ref('profiles').orderByChild('elo').limitToLast(300).once('value'),12000,'db/timeout');const o=[];s.forEach(x=>{o.push({uid:x.key,...x.val()})});return o.reverse()}
 /* ---------- ведущий ---------- */
 const hostRetry=R=>R.recheck&&R.recheck();
-function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},rEnd=0,away={},dead=false,ev=null,busy=0,elo=[],rated=false,paused=false;const used=[];const aoff=[];
-  const seats=()=>R.seats.map(x=>x&&{...x}),put=o=>{const u={};for(const k in o)u[base+k]=o[k];return db.ref().update(u)},setSeats=(a,extra={})=>{R.seats=a;return put({seats:JSON.stringify(a),...extra})};
+function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},rEnd=0,away={},dead=false,ev=null,busy=0,elo=[],rated=false,paused=false,liveK='',liveT=0;const used=[];const aoff=[];
+  const seats=()=>R.seats.map(x=>x&&{...x}),put=o=>{const u={};for(const k in o)u[base+k]=o[k];return db.ref().update(u)},setSeats=(a,extra={})=>{R.seats=a;setTimeout(()=>live(),50);return put({seats:JSON.stringify(a),...extra})};
   const st8=p=>g.who[p],bot=p=>{const x=R.seats[g?st8(p):p];return!x||x.bot||x.left||(x.uid!==N.uid&&!R.here_[x.uid]&&away[x.uid]&&Date.now()-away[x.uid]>=AWAY)};
-  async function commit(anim=0){if(dead)return;if(!N.connected){paused=true;clearTimeout(tm);return}s++;plan(anim);const p={...V.mask(g),s,h_:N.uid,at:now(),gid,ack,dl,ev,elo,rated,votes:R.seats.flatMap((x,i)=>x&&votes[x.uid]?[i]:[])},u={pub:JSON.stringify(p),full:JSON.stringify({g,s,ack,gid,elo,rated})};R.seats.forEach((x,i)=>{if(x&&x.uid)u['priv/'+x.uid]=JSON.stringify({s,h_:N.uid,h:g.hands[g.who.indexOf(i)]||[]})});if(g.phase==='over')u['meta/st']='over';used.splice(0).forEach(x=>u[x]=null);try{await put(u)}catch(e){/* сервер отказал: ведущий уже другой */if(!dead&&/permission/i.test(e.code||e.message||'')){H.stop();if(R.host===H)R.host=null}}}
+  /* Карточка комнаты в списке «Сейчас играют» */
+  const live=(force)=>{if(dead||!N.connected)return;const v={n:R.seats.length,st:R.meta.st,p:JSON.stringify(R.seats.map(x=>x&&x.name)),r:g?g.round:0,w:Object.keys(R.watchers||{}).length,s:JSON.stringify(g?g.tot:[])},k=JSON.stringify(v);if(!force&&k===liveK&&Date.now()-liveT<240000)return;liveK=k;liveT=Date.now();ref('live/'+R.code).set({...v,t:root.firebase.database.ServerValue.TIMESTAMP}).catch(()=>{})};
+  async function commit(anim=0){if(dead)return;if(!N.connected){paused=true;clearTimeout(tm);return}s++;plan(anim);const p={...V.mask(g),s,h_:N.uid,at:now(),gid,ack,dl,ev,elo,rated,votes:R.seats.flatMap((x,i)=>x&&votes[x.uid]?[i]:[])},u={pub:JSON.stringify(p),full:JSON.stringify({g,s,ack,gid,elo,rated})};R.seats.forEach((x,i)=>{if(x&&x.uid)u['priv/'+x.uid]=JSON.stringify({s,h_:N.uid,h:g.hands[g.who.indexOf(i)]||[]})});live();if(g.phase==='over')u['meta/st']='over';used.splice(0).forEach(x=>u[x]=null);try{await put(u)}catch(e){/* сервер отказал: ведущий уже другой */if(!dead&&/permission/i.test(e.code||e.message||'')){H.stop();if(R.host===H)R.host=null}}}
   /* Что делать дальше, если никто не пошёл */
   function plan(anim){anim*=T.k||1;clearTimeout(tm);dl=0;const ph=g.phase,go=(t,f)=>{const at=Date.now()+t;busy=at;tm=setTimeout(()=>{if(dead)return;if(!N.connected){paused=true;return}f()},t)};
     if(ph==='over')return;if(ph==='trick')return go(1500*(T.k||1),()=>{const d=g.deck.length;K.collect(g);ev=null;commit(g.phase==='play'?900+(d-g.deck.length)*110+(g.changed?2300:0):600)});
@@ -105,7 +113,7 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},rEnd=0,awa
   const allReady=()=>g.who.every((j,p)=>{const x=R.seats[j];return g.result.out.includes(p%g.sides)||bot(p)||!R.here_[x.uid]&&x.uid!==N.uid||votes[x.uid]});
   function nextRound(){rEnd=0;K.next(g);votes={};ev=null;commit(500)}
   function dealNow(){K.deal(g,rnd);ev=null;return commit(1140+240+g.n*390+(T.bot?0:1500))}
-  function auto(){if(g.phase==='deal')return dealNow();const p=g.turn,m=K.think(g,p);move(p,m.cards,m.mode);commit()}
+  function auto(){if(g.phase==='deal')return dealNow();const p=g.turn,x=R.seats[st8(p)],AI=root.KozelAI,m=AI?AI.play(g,p,x&&x.bot?R.meta.bl||3:3):K.think(g,p);move(p,m.cards,m.mode);commit()}
   function move(p,c,mode){const l=!g.plays.length,again=g.phase==='again';if(mode==='pass'){K.pass(g,p);ev={p,k:'pass'}}else{K.play(g,p,c,mode);ev={p,k:l?'lead':mode==='beat'?(again?'over':'beat'):'fold'}}}
   function onAct(uid,id,raw){if(dead)return;const path='act/'+uid+'/'+id;used.push(path);setTimeout(()=>{if(used.includes(path)&&!dead&&N.connected){used.splice(used.indexOf(path),1);put({[path]:null}).catch(()=>{})}},900);let a;try{a=JSON.parse(raw)}catch(e){return}if(ack[uid]&&id<=ack[uid])return;
     const arr=seats(),i=arr.findIndex(x=>x&&x.uid===uid&&!x.left),st=R.meta.st;
@@ -119,7 +127,7 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},rEnd=0,awa
       else if(a.t==='add')K.add(g,g.who.indexOf(i),a.c);else if(a.t==='play')move(g.who.indexOf(i),Array.isArray(a.c)?a.c:[],['beat','fold','lead','pass'].includes(a.m)?a.m:'fold')}catch(e){}
     commit()}
   function drop(i,kick){const arr=seats(),u=arr[i].uid,st=R.meta.st;if(st==='play'){arr[i].left=true;R.seats=arr;setSeats(arr,{['who/'+u]:null});if(g&&['play','again','deal'].includes(g.phase)&&st8(g.phase==='deal'?g.dealer:g.turn)===i)commit()}else{arr[i]=null;setSeats(arr,{['who/'+u]:kick?false:null})}}
-  const H={/* Связь пропала: ничего не решаем вслепую. Вернулась: сначала спрашиваем сервер, ведущий ли я ещё */
+  const H={live:()=>live(),botLevel(l){R.meta.bl=l;put({'meta/bl':l})},/* Связь пропала: ничего не решаем вслепую. Вернулась: сначала спрашиваем сервер, ведущий ли я ещё */
     async link(on){if(dead)return;if(!on){paused=true;clearTimeout(tm);return}if(!paused)return;const me=await limit(ref(base+'meta/host').get(),8000,'db/timeout').then(x=>x.val()).catch(()=>null);if(dead||!N.connected)return;if(me!==N.uid){if(me){H.stop();if(R.host===H)R.host=null}else setTimeout(()=>H.link(N.connected),1500);return}
       paused=false;await pause(700);if(!dead&&!paused&&g&&g.phase!=='over'&&R.meta&&R.meta.st==='play')commit(300)},
     check(){if(g&&!dead&&g.phase==='round'&&rEnd&&Object.keys(votes).length&&allReady())nextRound()},stop(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f())},
@@ -133,10 +141,10 @@ function Host(R,base){let g=null,s=0,ack={},tm=0,dl=0,gid='',votes={},rEnd=0,awa
     elo(v){const a=seats(),i=a.findIndex(x=>x&&x.uid===N.uid);if(i>=0){a[i].elo=v;setSeats(a)}},
     /* Ведущий уходит: передаёт игру тому, кто на связи, или закрывает пустую комнату */
     async quit(){dead=true;clearTimeout(tm);aoff.splice(0).forEach(f=>f());const a=seats(),i=a.findIndex(x=>x&&x.uid===N.uid&&!x.left),nx=a.find(x=>x&&x.uid&&x.uid!==N.uid&&!x.left&&R.here_[x.uid]);
-      if(!nx)return ref(base.slice(0,-1)).remove().catch(()=>{});if(i>=0){if(R.meta.st==='play')a[i].left=true;else a[i]=null}
+      if(!nx){ref('live/'+R.code).remove().catch(()=>{});return ref(base.slice(0,-1)).remove().catch(()=>{})}if(i>=0){if(R.meta.st==='play')a[i].left=true;else a[i]=null}
       const u={seats:JSON.stringify(a)};u['who/'+N.uid]=null;await put(u).catch(()=>{});await put({'meta/host':nx.uid}).catch(()=>{})}};
   (async()=>{if(R.meta.st!=='lobby'){const f=await get(base+'full').catch(()=>null);if(dead)return;if(!f){setTimeout(()=>{if(!dead&&R.host===H){H.stop();R.host=null;hostRetry(R)}},1500);return}if(f){const x=JSON.parse(f);g=K.upgrade(x.g);s=x.s;ack=x.ack||{};gid=x.gid;elo=x.elo;rated=x.rated;H.poke();if(g.phase!=='over')commit(600)}}
-    if(dead)return;const seenU=new Set();listen(base+'act','child_added',add,aoff);listen(base+'act','child_changed',add,aoff);function add(v,uid){Object.keys(v||{}).sort().forEach(id=>{const k=uid+id;if(seenU.has(k))return;seenU.add(k);onAct(uid,id,v[id])})}H.poke()})();
+    if(dead)return;live(true);const seenU=new Set();listen(base+'act','child_added',add,aoff);listen(base+'act','child_changed',add,aoff);function add(v,uid){Object.keys(v||{}).sort().forEach(id=>{const k=uid+id;if(seenU.has(k))return;seenU.add(k);onAct(uid,id,v[id])})}H.poke()})();
   return H}
-root.KozelNet=Object.assign(N,{begin,rename,setElo,loadStats,saveStats,signGoogle:google,addFriend,accept,decline,unfriend,invite,dropInvite,create,join,now,clean});
+root.KozelNet=Object.assign(N,{begin,rename,setElo,loadStats,saveStats,signGoogle:google,addFriend,accept,decline,unfriend,invite,dropInvite,create,join,spectate,rooms,top,now,clean});
 })(self);

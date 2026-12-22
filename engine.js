@@ -9,7 +9,7 @@ function newGame(names,rnd=Math.random){const n=names.length,k=sidesOf(n);
   return{v:1,n,names,sides:k,scores:Array(k).fill(0),carry:0,round:0,dealer:Math.floor(rnd()*n),phase:'deal',hands:names.map(()=>[]),deck:[],plays:[],won:Array(k).fill(0).map(()=>[]),tk:Array(k).fill(0),log:[],n0:n,names0:[...names],sides0:k,tot:Array(k).fill(0),who:names.map((_,i)=>i),sid:Array.from({length:k},(_,i)=>i),gone:Array(k).fill(0),seen:[],mult:1}}
 function deal(g,rnd=Math.random){
   let d=shuffle([...Array(36).keys()],rnd),t;
-  g.round++;g.tk=Array(g.sides).fill(0);g.log=g.log||[];g.seen=[];g.plays=[];g.best=null;g.winner=null;g.result=null;g.out=g.names.map(()=>false);g.cnt=0;g.ask=[];g.won=g.won.map(()=>[]);g.hands=g.names.map(()=>[]);
+  g.round++;g.hid=[];g.tk=Array(g.sides).fill(0);g.log=g.log||[];g.seen=[];g.plays=[];g.best=null;g.winner=null;g.result=null;g.out=g.names.map(()=>false);g.cnt=0;g.ask=[];g.won=g.won.map(()=>[]);g.hands=g.names.map(()=>[]);
   if(g.n===6){t=d[0];shuffle(d,rnd)}
   for(let i=0;i<6;i++)for(let k=1;k<=g.n;k++)g.hands[(g.dealer+k)%g.n].push(d.shift());
   if(g.n===6){g.open=null;g.pending=false}
@@ -30,7 +30,7 @@ function play(g,p,cards,mode){ // mode: lead | beat | fold
   g.hands[p]=h.filter(c=>!cards.includes(c));
   g.plays.push({p,cards,mode});
   if(mode!=='fold'){g.best=cards;g.winner=p;g.seen.push(...cards)}
-  else g.out[p]=true;
+  else{g.out[p]=true;(g.hid=g.hid||[]).push(...cards.map(c=>[p,c]))}
   if(g.phase==='again'){g.phase='play';g.cnt=0;g.ask=[]}
   if(++g.cnt<g.n){g.turn=(p+1)%g.n;return g}
   // Круг закончен: новый круг может открыть только тот, кто начинал взятку. Не перебил он, взятка закончена.
